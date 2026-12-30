@@ -94,7 +94,7 @@ export class Topo {
     return new Promise(done => { const f = now => { const q = Math.min(1, (now - t0) / dur), s = q * L; const [x, y] = at(s); head.setAttribute('cx', x); head.setAttribute('cy', y); dots.forEach((c, i) => { const [a, b] = at(s - i * 8); c.setAttribute('cx', a); c.setAttribute('cy', b); }); if (q < 1) requestAnimationFrame(f); else { g.remove(); this.busyFx--; done([x, y]); } }; requestAnimationFrame(f); });
   }
   async packet({ from, r, kind }) {
-    if (!r || !this.app.isTopo()) return; const col = { icmp: '#c8ff2e', http: '#ffb83d', telnet: '#66e4ff', ssh: '#66e4ff', ftp: '#ff9d4d' }[kind] || '#c8ff2e'; void from;
+    if (!r || !this.app.isTopo()) return; const col = { icmp: '#c8ff2e', http: '#ffb83d', telnet: '#66e4ff', ssh: '#66e4ff', ftp: '#ff9d4d', mcast: '#ff7ad9', mpls: '#b99bff', radius: '#ffd24d', hwtacacs: '#ffd24d' }[kind] || '#c8ff2e'; void from;
     if (r.ok) { const a = r.out?.trail || r.trail, b = r.back?.trail; const e = await this.run(this.path(a), col); if (e) this.spark(e[0], e[1], col); if (b?.length) await this.run(this.path(b), '#66e4ff'); return; }
     if (r.dir === 'back') { await this.run(this.path(r.out?.trail), col); const e = await this.run(this.path(r.trail), '#66e4ff'); const d = r.dev; this.boom(...(e || [d.x, d.y])); return; } const e = await this.run(this.path(r.trail), col); this.boom(...(e || [r.dev.x, r.dev.y]));
   }

@@ -9,6 +9,7 @@ import './cmd-mcast.js';
 import './cmd-dc.js';
 import './cmd-rest.js';
 export { joinGroup, stream, received, isGroup } from './mcast.js';
+export { newRadius } from './aaa.js';
 export { logLine, stamp, hms, ntpState } from './cmd-display.js';
 export { HostShell, setStatic, setDhcp, hostAddr, hostGw, hostDns, dhcpWhy } from './host.js';
 export { Term } from './term.js';
