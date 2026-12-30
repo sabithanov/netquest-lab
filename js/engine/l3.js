@@ -2,6 +2,9 @@
 import { get, has, kids, list } from './config.js';
 import { V6, famOf, strIp, wild4, net4, same4, bcast4, isLinkLocal, hash32 } from './ip.js';
 import { flood, rifOf, outPort, peer, ownMap } from './l2.js';
+import { frameCheck, learns, urpf, portalGate } from './guard.js';
+import { DSCP } from './dscp.js';
+import { tap } from './capture.js';
 
 // ------------------------------------------------------------------ ACL
 export const PORTS = { ftp: 21, 'ftp-data': 20, ssh: 22, telnet: 23, smtp: 25, domain: 53, dns: 53, bootps: 67, bootpc: 68, tftp: 69, www: 80, http: 80, pop3: 110, ntp: 123, snmp: 161, snmptrap: 162, bgp: 179, https: 443, syslog: 514, rip: 520, radius: 1812 };
@@ -36,27 +39,43 @@ export function acl(d, id, p) {
   return null;
 }
 
+const more = (m, p) => { const v = +m.v, tcp = p.proto === 'tcp'; return m.t === 'ip-precedence' ? (p.dscp ?? 0) >> 3 === v : m.t === 'tcp' ? tcp && (!/syn-flag syn|syn-flag 2\b/.test(m.x || '') || !p.est) : m.t === 'rtp' ? p.proto === 'udp' && p.dp >= m.a && p.dp <= m.b : m.t === 'l2-protocol' ? /^(ip|2048|0x0800)$/i.test(m.x || '') && typeof p.src === 'number' : m.t === 'qos-group' ? p.grp === v : false; };
+const tests = (d, cl, p) => list(cl, 'if-match ').map(m => (m.acl !== undefined ? acl(d, m.acl, p) : m.any ? 'permit' : m.vlan ? (p.vlan === m.vlan ? 'permit' : null) : m.proto ? (p.proto === m.proto || m.proto === 'ip' && typeof p.src === 'number' || m.proto === 'ipv6' && typeof p.src === 'bigint' ? 'permit' : null) : m.dscp ? (m.dscp.includes(p.dscp ?? 0) ? 'permit' : null) : m.cos !== undefined ? (p.cos === m.cos ? 'permit' : null) : m.smac ? (p.smac === m.smac ? 'permit' : null) : m.dmac ? (p.dmac === m.dmac ? 'permit' : null) : m.iif ? (p.iif === m.iif ? 'permit' : null) : m.t ? (more(m, p) ? 'permit' : null) : null));
+// the first class of a traffic policy that a packet belongs to: { be: its behavior, cl, c, deny }
+export function mqcFind(d, name, p) {
+  const pol = d.cfg.s['tpolicy ' + name]; if (!pol) return null;
+  for (const c of list(pol, 'classifier ')) { const cl = d.cfg.s['classifier ' + c.c], be = d.cfg.s['behavior ' + c.b]; if (!cl || !be) continue; const t = tests(d, cl, p); if (cl.op === 'and' ? t.length && t.every(Boolean) : t.some(Boolean)) return { be, cl, c: c.c, deny: t.includes('deny') || has(be, 'deny') }; } return null;
+}
 // MQC: classifier + behavior bound by a traffic policy; result { deny } / { nh } / null
 function mqc(d, name, p, cnt) {
   const pol = d.cfg.s['tpolicy ' + name]; if (!pol) return null;
   for (const c of list(pol, 'classifier ')) {
     const cl = d.cfg.s['classifier ' + c.c], be = d.cfg.s['behavior ' + c.b]; if (!cl || !be) continue;
-    const tests = list(cl, 'if-match ').map(m => (m.acl !== undefined ? acl(d, m.acl, p) : m.any ? 'permit' : m.vlan ? (p.vlan === m.vlan ? 'permit' : null) : m.proto ? (p.proto === m.proto || m.proto === 'ip' && typeof p.src === 'number' || m.proto === 'ipv6' && typeof p.src === 'bigint' ? 'permit' : null) : m.dscp ? (m.dscp.includes(p.dscp ?? 0) ? 'permit' : null) : m.cos !== undefined ? (p.cos === m.cos ? 'permit' : null) : m.smac ? (p.smac === m.smac ? 'permit' : null) : m.dmac ? (p.dmac === m.dmac ? 'permit' : null) : m.iif ? (p.iif === m.iif ? 'permit' : null) : null));
-    const op = cl.op === 'and' ? tests.length && tests.every(Boolean) : tests.some(Boolean); if (!op) continue;
-    const no = tests.includes('deny') || has(be, 'deny'); if (cnt) { const k = (d.rt.mq ??= {})[cnt + '|' + c.c] ??= { hit: 0, drop: 0 }; k.hit++; if (no) k.drop++; }
-    if (no) return { deny: true }; const r = get(be, 'redirect ip-nexthop'), ri = get(be, 'redirect interface'), mk = get(be, 'remark dscp')?.v;
+    const tests_ = tests(d, cl, p);
+    const op = cl.op === 'and' ? tests_.length && tests_.every(Boolean) : tests_.some(Boolean); if (!op) continue;
+    const no = tests_.includes('deny') || has(be, 'deny'); if (cnt) { const k = (d.rt.mq ??= {})[cnt + '|' + c.c] ??= { hit: 0, drop: 0 }; k.hit++; if (no) k.drop++; }
+    if (no) return { deny: true }; const r = get(be, 'redirect ip-nexthop'), ri = get(be, 'redirect interface'), mk = get(be, 'remark dscp')?.v ?? (get(be, 'remark ip-precedence') ? get(be, 'remark ip-precedence').v << 3 : undefined);
     return { ...(r ? { nh: r.ip } : ri ? { oif: ri.if } : {}), ...(mk !== undefined ? { dscp: mk } : {}), cos: get(be, 'remark 8021p')?.v };
   }
   return null;
 }
+// the short forms of a switch: traffic-secure, traffic-remark, traffic-statistic on a port or in the system view
+const aclOf = x => /acl (?:name )?(\S+)/.exec(x || '')?.[1];
+function simple(d, n, sc, dir, pk, p) {
+  for (const x of list(n, `traffic-secure ${dir} `)) if (aclOf(x.x) && acl(d, aclOf(x.x), pk) === 'deny') return 'acl ' + aclOf(x.x);
+  for (const x of list(n, `traffic-statistic ${dir} `)) if (!aclOf(x.x) || acl(d, aclOf(x.x), pk)) { const k = `${sc}|${dir}|${x.x}`; (d.rt.ts ??= {})[k] = (d.rt.ts[k] || 0) + 1; }
+  for (const x of list(n, `traffic-remark ${dir} `)) if (!aclOf(x.x) || acl(d, aclOf(x.x), pk) === 'permit') { const q = /\b(dscp|ip-precedence) (\S+)/.exec(x.x); if (q) p.dscp = q[1] === 'dscp' ? (/^\d+$/.test(q[2]) ? +q[2] : DSCP[q[2]] ?? p.dscp) : +q[2] << 3; } return null;
+}
+const redirect = (d, ns, p) => { for (const n of ns) for (const x of list(n, 'traffic-redirect inbound ')) if (!aclOf(x.x) || acl(d, aclOf(x.x), p) === 'permit') { const h = /ip-nexthop (\S+)/.exec(x.x), i = /interface (\S+)/.exec(x.x); if (h) return { nh: h[1].split('.').reduce((a, b) => a * 256 + +b, 0) }; if (i) return { oif: [...d.ifs.keys()].find(k => k.toLowerCase() === i[1].toLowerCase()) }; } return null; };
 export function filtered(r, dir, p, v) {
   const d = r.dev; if (!d.cfg) return null;
   const pk = v ? { ...p, vlan: v } : p;
   for (const n of [r.node, r.parent?.node, r.inTrunk?.node]) {
     if (!n) continue;
     for (const f of [get(n, 'traffic-filter ' + dir), get(n, 'traffic-filter6 ' + dir)]) if (f && acl(d, f.acl, pk) === 'deny') return 'acl ' + String(f.acl).replace('6:', 'ipv6 ');
-    const t = get(n, 'traffic-policy ' + dir), m = t && mqc(d, t.name, { ...pk, iif: r.name }, n.id + '|' + dir + '|' + t.name); if (m?.deny) return 'traffic-policy ' + t.name; if (m?.dscp !== undefined) p.dscp = m.dscp;
+    const t = get(n, 'traffic-policy ' + dir), m = t && mqc(d, t.name, { ...pk, iif: r.name }, n.id + '|' + dir + '|' + t.name); if (m?.deny) return 'traffic-policy ' + t.name; if (m?.dscp !== undefined) p.dscp = m.dscp; const w = simple(d, n, n.id, dir, pk, p); if (w) return w;
   }
+  if (r.l2 || r.kind !== 'vlanif') { const w = simple(d, d.cfg, 'global', dir, pk, p); if (w) return w; }
   if (v) for (const g of list(d.cfg, `traffic-filter vlan ${v} ${dir}`)) if (acl(d, g.acl, pk) === 'deny') return 'acl ' + g.acl;
   const gp = get(d.cfg, `traffic-policy global ${dir}`), vp = v && get(d.cfg.s['vlan ' + v], 'traffic-policy ' + dir); for (const t of [gp, vp]) if (t) { const m = mqc(d, t.name, pk, `${t === gp ? 'global' : 'vlan ' + v}|${dir}|${t.name}`); if (m?.deny) return 'traffic-policy ' + t.name; if (m?.dscp !== undefined) p.dscp = m.dscp; }
   if (r.l2 || r.kind === 'vlanif') for (const g of list(d.cfg, `traffic-filter ${dir}`)) if (acl(d, g.acl, pk) === 'deny') return 'acl ' + g.acl;
@@ -265,12 +284,13 @@ function hopTo(net, r, nh) {
 }
 const steps = s => { const a = []; for (; s; s = s.prev) a.unshift(s); return a; };
 
+const filter2 = (r, dir, p, sm, dm, v) => { const q = { ...p, smac: sm, dmac: dm }, w = filtered(r, dir, q, v); if (q.dscp !== p.dscp) p.dscp = q.dscp; return w; };
 // frames teach the switches the MAC addresses; port security and layer-2 filters act on the way
 function passL2(net, r, h, p, trail) {
   const sm = r.mac, dm = h.rif.mac, now = net.now();
   const op = r.kind === 'sub' || r.kind === 'trunk' || r.port ? outPort(r) : null;
   const st = steps(h.step);
-  if (op && !r.sta) trail.push({ from: r.dev, port: op });
+  if (op && !r.sta) trail.push({ from: r.dev, port: op, v: r.vid || undefined });
   if (r.sta) trail.push({ from: r.dev, to: r.sta.ap, air: true });
   if (r.kind === 'vlanif' && st[0]) { /* starts inside the switch */ }
   for (const s of st) {
@@ -278,23 +298,23 @@ function passL2(net, r, h, p, trail) {
     if (d.kind === 'switch' || d.kind === 'ac') {
       const ri = s.inP && rifOf(s.inP), ro = s.outP && rifOf(s.outP);
       if (ri?.l2) {
-        const w = filtered(ri, 'inbound', { ...p, smac: sm, dmac: dm }, s.v); if (w) return { why: 'filter', by: w, dev: d, port: s.inP.name };
-        const sec = portSecurity(net, d, ri, sm, s.v); if (sec) return { why: 'portsec', dev: d, port: s.inP.name };
+        const w = filter2(ri, 'inbound', p, sm, dm, s.v); if (w) return { why: 'filter', by: w, dev: d, port: s.inP.name };
+        const fc = frameCheck(net, d, ri, sm, s.v, { ...p, dmac: dm }); if (fc) return { why: fc, dev: d, port: s.inP.name }; const sec = portSecurity(net, d, ri, sm, s.v); if (sec) return { why: 'portsec', dev: d, port: s.inP.name };
         learn(d, sm, s.v, ri, now);
       }
       if (ro?.l2) {
-        const w = filtered(ro, 'outbound', { ...p, smac: sm, dmac: dm }, s.v); if (w) return { why: 'filter', by: w, dev: d, port: s.outP.name };
+        const w = filter2(ro, 'outbound', p, sm, dm, s.v); if (w) return { why: 'filter', by: w, dev: d, port: s.outP.name };
         learn(d, dm, s.v, ro, now);
       }
     }
-    if (s.air && !s.outP) trail.push({ from: s.capwap || d, to: h.rif.dev, air: true }); else if (s.outP) trail.push({ from: d, port: s.outP });
+    if (s.air && !s.outP) trail.push({ from: s.capwap || d, to: h.rif.dev, air: true }); else if (s.outP) trail.push({ from: d, port: s.outP, v: s.v });
   }
   // the switch that owns the receiving Vlanif learns the sender too
   if (h.rif.kind === 'vlanif' && h.port) {
     const ri = rifOf(h.port);
     if (ri?.l2) {
-      const w = filtered(ri, 'inbound', { ...p, smac: sm, dmac: dm }, h.v); if (w) return { why: 'filter', by: w, dev: h.rif.dev, port: h.port.name };
-      if (portSecurity(net, h.rif.dev, ri, sm, h.v)) return { why: 'portsec', dev: h.rif.dev, port: h.port.name };
+      const w = filter2(ri, 'inbound', p, sm, dm, h.v); if (w) return { why: 'filter', by: w, dev: h.rif.dev, port: h.port.name };
+      const fc = frameCheck(net, h.rif.dev, ri, sm, h.v, p); if (fc) return { why: fc, dev: h.rif.dev, port: h.port.name }; if (portSecurity(net, h.rif.dev, ri, sm, h.v)) return { why: 'portsec', dev: h.rif.dev, port: h.port.name };
       learn(h.rif.dev, sm, h.v, ri, now);
     }
   }
@@ -303,7 +323,7 @@ function passL2(net, r, h, p, trail) {
 }
 function learn(d, mac, v, r, now) {
   if (!mac || !r) return;
-  const k = mac + '|' + v, o = d.rt.mac[k];
+  if (r.l2 && d.kind === 'switch' && !learns(d, r, v)) return; const k = mac + '|' + v, o = d.rt.mac[k];
   if (o && o.sec) return;
   if (get(d.cfg, `mac-address static ${mac} ${v}`)) return;
   d.rt.mac[k] = { mac, v, r: r.name, t: now };
@@ -324,7 +344,7 @@ function arpSet(d, r, ip, mac, now, port) { if (d.rt.arp) d.rt.arp[r.name + '|' 
 // ------------------------------------------------------------------ the walk of one packet
 // p: { src?, dst, proto, sp, dp, ttl, type }. Result: { ok, dev, p, hops, trail, why }
 // the counters of the ports: only real traffic is counted, not the probes of the protocols
-function count(net, trail, size = 98) { for (const t of trail) if (t.port?.link) { const a = t.port, b = peer(a); for (const [q, k] of [[a, 'out'], [b, 'in']]) { const c = q.ct ??= { in: 0, out: 0, inb: 0, outb: 0 }; c[k]++; c[k + 'b'] += size; } } }
+function count(net, trail, size = 98) { for (const t of trail) if (t.port?.link) { const a = t.port, b = peer(a); for (const [q, k] of [[a, 'out'], [b, 'in']]) { const c = q.ct ??= { in: 0, out: 0, inb: 0, outb: 0 }; c[k]++; c[k + 'b'] += size; } tap(net, a, b, t); } }
 const pbrOf = (d, name, p) => { if (!name) return null; for (const n of kids(d.cfg, 'pbr').filter(x => x.name === name).sort((a, b) => a.node - b.node)) { const m = list(n, 'if-match acl ')[0]; if (m && acl(d, m.acl, p) !== 'permit') continue; if (!n.permit) return null; const h = get(n, 'apply ip-address next-hop'), i = get(n, 'apply output-interface'); return h ? { nh: h.ip } : i ? { oif: i.if } : null; } return null; };
 export function send(net, dev, p0, o = {}) { const r = walk(net, dev, p0, o); if (!o.depth && !net.busy) count(net, r.trail, 98); return r; }
 function walk(net, dev, p0, o) {
@@ -335,7 +355,7 @@ function walk(net, dev, p0, o) {
   for (;;) {
     if (!left--) return end('loop'); const vpn = ri ? ri.vpn || null : o.vpn || null;
     if (ri) {
-      if (d.cfg) { const w = filtered(ri, 'inbound', p); if (w) return end('filter', { by: w, port: ri.name }); if (d.cfg) natIn(net, d, ri, p); }
+      if (d.cfg) { const w = filtered(ri, 'inbound', p); if (w) return end('filter', { by: w, port: ri.name }); if (ri.node) { const u = urpf(d, ri, p) || portalGate(d, ri, p); if (u) { const c = d.rt.drops ??= {}; c[u + ' ' + ri.name] = (c[u + ' ' + ri.name] || 0) + 1; return end(u, { port: ri.name }); } } natIn(net, d, ri, p); }
       if (owns(d, p.dst, ri)) {
         if (isFw(d)) { const w = fwPass(net, d, ri, 'local', p); if (w) return end('fw', { by: w }); }
         const bad = localBlocked(d, p); if (bad) return end(bad);
@@ -346,7 +366,7 @@ function walk(net, dev, p0, o) {
     } else if (owns(d, p.dst, null, vpn)) { if (p.src === undefined) p.src = p.dst; return { ok: true, dev: d, p, hops, trail, in: null, self: true }; }
     // route
     let rt = null;
-    const pbr = ri && d.cfg ? [ri.node, ri.parent?.node].map(n => n && get(n, 'traffic-policy inbound')).filter(Boolean).map(t => mqc(d, t.name, p)).find(x => x?.nh || x?.oif) || pbrOf(d, get(ri.node, 'ip policy-based-route')?.n, p) : d.cfg && !ri ? pbrOf(d, get(d.cfg, 'ip local policy-based-route')?.n, p) : null;
+    const inN = ri ? [ri.node, ri.parent?.node, p.inode].filter(Boolean) : null, pbr = ri && d.cfg ? inN.map(n => get(n, 'traffic-policy inbound')).filter(Boolean).map(t => mqc(d, t.name, p)).find(x => x?.nh || x?.oif) || redirect(d, [...inN, d.cfg], p) || pbrOf(d, get(ri.node, 'ip policy-based-route')?.n, p) : d.cfg && !ri ? pbrOf(d, get(d.cfg, 'ip local policy-based-route')?.n, p) : null;
     if (pbr?.oif) { const q = d.ifs.get(pbr.oif); if (q?.up) rt = { pick: { ip: null, rif: q } }; } else if (pbr) { const via = lookup(d, pbr.nh, p, vpn); if (via?.proto === 'direct') rt = { pick: { ip: pbr.nh, rif: via.pick.rif } }; }
     if (!rt && o.via && local) rt = { pick: { ip: null, rif: o.via } };
     if (!rt) rt = lookup(d, p.dst, p, vpn);
@@ -399,12 +419,12 @@ function walk(net, dev, p0, o) {
       continue;
     }
     const h = hopTo(net, ro, nh); if (h.why) return end(h.why, { miss: h.miss, nh, port: ro.name });
-    const w = passL2(net, ro, h, p, trail); if (w) return { ...end(w.why, w), dev: w.dev };
+    const k0 = trail.length, w = passL2(net, ro, h, p, trail); { const q = { src: p.src, dst: p.dst, proto: p.proto, sp: p.sp, dp: p.dp, type: p.type, ttl: p.ttl, dscp: p.dscp, est: p.est, np: p.np }, sm = ro.mac, dm = h.rif.mac; for (let i = k0; i < trail.length; i++) if (!trail[i].q) Object.assign(trail[i], { q, sm, dm }); } if (w) return { ...end(w.why, w), dev: w.dev };
     if (typeof nh === 'number' && !P2P(ro)) {
       const now = net.now(); arpSet(d, ro, nh, h.rif.vips?.has(nh) ? vmac(h.rif, nh) : h.rif.mac, now, h.port && ro.port);
       const mine = ro.ip.find(x => same4(x.a, nh, x.l)) || ro.ip[0]; if (mine) arpSet(h.rif.dev, h.rif, mine.a, ro.mac, now, h.port);
     } else if (typeof nh === 'bigint' && !P2P(ro)) { const now = net.now(); (d.rt.nd ??= {})[ro.name + '|' + nh] = { ip: nh, mac: h.rif.mac, r: ro.name, t: now, v: h.v }; const m = ro.ip6.find(x => (x.ll ? isLinkLocal(nh) : famOf(nh).same(x.a, nh, x.l))) || ro.ip6[0]; if (m) (h.rif.dev.rt.nd ??= {})[h.rif.name + '|' + m.a] = { ip: m.a, mac: ro.mac, r: h.rif.name, t: now, v: h.v }; }
-    d = h.rif.dev; ri = h.rif; local = false;
+    d = h.rif.dev; ri = h.rif; local = false; p.inode = h.rif.kind === 'vlanif' && h.port ? rifOf(h.port)?.node : null;
     hops.push({ dev: d, rif: ri, ip: typeof nh === 'number' ? ri.ip[0]?.a : ri.ip6.find(x => !x.ll)?.a ?? ri.ip6[0]?.a });
   }
 }

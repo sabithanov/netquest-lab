@@ -2,6 +2,7 @@
 import { get, has, kids, list } from './config.js';
 import { SPEED } from './catalog.js';
 import { parse4, linkLocalOf, eui64, macAdd } from './ip.js';
+import { vlanBySource, voiceVlan, nacGate } from './guard.js';
 
 // the addresses a device owns: in the public table, or in the table of a VPN instance
 export const ownMap = (d, v) => (v ? (d.vown ??= new Map()).get(v) || d.vown.set(v, new Map()).get(v) : d.own);
@@ -27,7 +28,7 @@ export function buildIfs(net) {
 export function adminUp(p) {
   const d = p.dev;
   if (!d.cfg || d.kind === 'ap') return true;
-  if (d.rt.err[p.name]) return false;
+  if (d.rt.err[p.name] || d.mon?.has(p.name)) return false;
   return !has(d.cfg.s['if ' + p.name], 'shutdown');
 }
 const peer = p => (p.link ? (p.link.a === p ? p.link.b : p.link.a) : null);
@@ -109,7 +110,7 @@ function trunks(d) {
   for (const t of d.ifs.values()) if (t.kind === 'trunk') {
     t.mem = [...d.ifs.values()].filter(r => r.kind === 'phy' && r.tr === t.id);
     const sysPri = x => get(x.cfg, 'lacp priority')?.v ?? 32768;
-    let sel = t.admin ? t.mem.filter(m => m.up) : [];
+    let sel = t.admin && !d.rt.err[t.name] && !d.mon?.has(t.name) ? t.mem.filter(m => m.up) : [];
     if (t.lacp) {
       sel = sel.filter(m => { const q = peer(m.port), e = get(q.dev.cfg?.s['if ' + q.name], 'eth-trunk'); return e && get(q.dev.cfg.s['if Eth-Trunk' + e.id], 'mode')?.v === 'lacp' && !has(q.dev.cfg.s['if Eth-Trunk' + e.id], 'shutdown'); });
       const tid = m => { const q = peer(m.port); return q.dev.id + '#' + get(q.dev.cfg.s['if ' + q.name], 'eth-trunk').id; };
@@ -164,8 +165,9 @@ export function carries(r, v) {
   return c.t === 'trunk' ? c.allow.has(v) : c.t === 'hybrid' ? c.u.has(v) || c.t2?.has(v) || hybridSets(r).t.has(v) : c.pv === v;
 }
 // tags on the wire -> [VLAN, inner tags], or a reason
-export function ingress(r, tags, mac) {
-  const c = vcfg(r); if (!tags.length && mac && has(r.node, 'mac-vlan enable') && linkType(r) === 'hybrid') for (const n of kids(r.dev.cfg, 'vlan')) if (has(n, 'mac-vlan mac-address ' + mac)) { const h = hybridSets(r), v = +n.id; return h.u.has(v) || h.t.has(v) ? { v, inner: [] } : { why: 'allow', v }; }
+export function ingress(r, tags, mac, src) {
+  const c = vcfg(r); if (has(r.node, tags.length ? 'port discard tagged-packet' : 'port discard untagged-packet')) return { why: 'discard' };
+  if (mac && !tags.length) { const g = nacGate(r, mac); if (g) return g.why ? g : { v: g.v, inner: [] }; const x = voiceVlan(r, { mac }); if (x) return { v: x, inner: [] }; const y = src && vlanBySource(r, src); if (y) return { v: y, inner: [] }; } else if (mac && nacGate(r, mac)?.why) return { why: 'nac' }; if (!tags.length && mac && has(r.node, 'mac-vlan enable') && linkType(r) === 'hybrid') for (const n of kids(r.dev.cfg, 'vlan')) if (has(n, 'mac-vlan mac-address ' + mac)) { const h = hybridSets(r), v = +n.id; return h.u.has(v) || h.t.has(v) ? { v, inner: [] } : { why: 'allow', v }; }
   if (c.t === 'dot1q-tunnel') return { v: c.pv, inner: tags };
   let v = tags.length ? tags[0] : c.pv, inner = tags.slice(1);
   if (tags.length) for (const s of c.stack) if (s.l.includes(tags[0])) return { v: s.to, inner: tags };
@@ -178,6 +180,7 @@ export function ingress(r, tags, mac) {
 export function egress(r, v, inner) {
   const c = vcfg(r);
   if (c.t === 'dot1q-tunnel') return c.pv === v ? inner : null;
+  const e = r.dev.cfg && get(r.node, 'voice-vlan enable'); if (e && e.v === v && get(r.node, 'voice-vlan mode')?.v !== 'manual' && c.t !== 'trunk') return inner; const g = r.dev.nacOn?.get(r.name)?.c; if (g && (g.guest === v || g.bad === v)) return inner;
   if (c.stack.length && inner.length && c.stack.some(s => s.to === v)) return inner;
   let w = v; for (const m of c.map) if (m.to === v) w = m.from[0];
   if (c.t === 'access') return c.pv === v ? inner : null;
@@ -292,6 +295,7 @@ export function spanningTree(net) {
   return false;
 }
 export function forwarding(d, r, v) {
+  const b = d.blk?.get(r.name); if (b && b.some(x => (x.vl ? x.vl.has(v) : !x.inst || x.inst.has(instOf(d, v))))) return false;
   if (!stpOn(d) || has(r.node, 'stp disable')) return true;
   const s = d.stp[instOf(d, v)] || d.stp[0], p = s?.ports.get(r.name);
   return !p || p.st === 'FORWARDING';
@@ -320,7 +324,7 @@ export function flood(net, src) {
     const r = rifOf(port);
     if (!r) { no(d, 'member', port); return; }
     if (d.bd) for (const s of d.ifs.values()) if (s.kind === 'l2sub' && s.parent === r && s.up && s.enc && s.bd !== undefined && (s.enc.t === 'default' || (s.enc.t === 'untag' ? !tags.length : tags[0] === s.enc.v))) { bridgeBd(d, s.bd, s.enc.t === 'dot1q' ? tags.slice(1) : tags, s, port, step); return; }
-    if (r.l2) { const g = ingress(r, tags, src.mac); if (g.why) no(d, g.why, port, g.v ?? tags[0]); else bridge(d, g.v, g.inner, r, port, step); return; }
+    if (r.l2) { const g = ingress(r, tags, src.mac, src); if (g.why) no(d, g.why, port, g.v ?? tags[0]); else bridge(d, g.v, g.inner, r, port, step); return; }
     if (!tags.length) { recv.push({ rif: r, port, step }); return; }
     for (const s of d.ifs.values()) {
       if (s.kind !== 'sub' || s.parent !== r || !s.up) continue;
@@ -346,7 +350,7 @@ export function flood(net, src) {
   }
   function bridge(d, v, inner, inR, inPort, step) {
     if (!d.vl.has(v)) { no(d, 'novlan', inPort, v); return; }
-    if (inR && !forwarding(d, inR, v)) { no(d, 'stp', inPort, v); return; }
+    if (inR && !forwarding(d, inR, v)) { no(d, d.blk?.has(inR.name) ? 'ring' : 'stp', inPort, v); return; }
     const key = d.id + '|' + v + '|' + inner; if (seen.has(key)) return; seen.add(key);
     const vif = d.ifs.get('Vlanif' + (d.superOf.get(v) ?? v));
     if (vif && vif !== src && !inner.length) recv.push({ rif: vif, port: inPort, step, v });

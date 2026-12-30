@@ -1,12 +1,12 @@
 # Supported commands
 
-This file is made by `node tools/docs.mjs` from the tables of the engine. There are 2675 command forms: 1503 work in the model, 1172 are only kept in the configuration.
+This file is made by `node tools/docs.mjs` from the tables of the engine. There are 2789 command forms: 1740 work in the model, 1049 are only kept in the configuration.
 
 How to read it: `[ ... ]` may be left out, `{ a | b }` means one of them, `<...>` is replaced by your own value. Any word may be shortened while it stays clear. `undo` removes almost every setting.
 
 An asterisk marks commands that are written into the configuration but do not change the work of the network. The terminal says so itself.
 
-## Display and test (in any view) (312)
+## Display and test (in any view) (344)
 
 ```text
   display [wlan] ap-group {all|name <name>}
@@ -16,6 +16,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   display [wlan] vap {all|ap-group <name>|ssid <name>}
   display [wlan] vap-profile {all|name <name>}
   display aaa {configuration|online-fail-record|offline-record} [<text>]
+  display access-user [{interface <interface>|username <name>|mac-address <mac>|online-fail-record}]
   display acl ipv6 {all|<2000-3999>|name <name>}
   display acl {all|<2000-4999>|name <name>}
   display alarm [<text>]
@@ -27,7 +28,9 @@ An asterisk marks commands that are written into the configuration but do not ch
   display ap-type {all|name <name>}
   display area
   display arp [all|dynamic|static|interface <interface>|<ip>|vlan <1-4094>]
+  display arp anti-attack {configuration {all|check user-bind interface <interface>}|statistics check user-bind interface <interface>}
   display arp statistics {all|slot <number>|interface <interface>}
+  display authentication {interface <interface>|mode|profile configuration [name <name>]}
   display autoconfig-status [<text>]
   display bfd session {all|discriminator <number>} [verbose]
   display bfd {statistics|configuration all|interface|session statistics} [<text>]
@@ -72,15 +75,18 @@ An asterisk marks commands that are written into the configuration but do not ch
   display dhcp relay {statistics|interface <interface>|all}
   display dhcp server statistics
   display dhcp snooping [<text>]
+  display dhcp static user-bind all
   display dhcpv6 pool [<name>] [<text>]
   display dhcpv6 {server|statistics|duid|client|relay} [<text>]
   display diagnostic-information [<text>]
   display diffserv domain [all|name <name>]
   display dns {server|dynamic-host}
   display domain [name <name>]
+  display dot1x [interface <interface>]
   display drop-profile [all|name <name>|<name>]
   display elabel
   display environment [<text>]
+  display erps [ring <1-255>] [verbose]
   display error-down recovery
   display esn
   display eth-trunk [<0-63>] [verbose]
@@ -98,6 +104,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   display ftp-client [<text>]
   display ftp-server [<text>]
   display ftp-users [<text>]
+  display gvrp {status|statistics}
   display health [<text>]
   display history-command
   display hrp history-information
@@ -112,6 +119,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   display ike sa [v2] [<text>]
   display ike {proposal|peer} [<text>]
   display info-center [<text>]
+  display interface <interface> rate
   display interface [<interface>]
   display interface brief
   display interface counters [inbound|outbound]
@@ -139,12 +147,14 @@ An asterisk marks commands that are written into the configuration but do not ch
   display ip routing-table vpn-instance <name> protocol {direct|static|ospf|isis|rip|bgp}
   display ip routing-table {limit|acl <2000-2999>|time-range <text>}
   display ip service-set [verbose] [<name>] [item]
+  display ip source check user-bind interface <interface>
   display ip vpn-instance
   display ip vpn-instance <name>
   display ip vpn-instance interface
   display ip vpn-instance verbose [<name>]
   display ip {community-filter|extcommunity-filter|rd-filter} [<name>]
   display ip-link [<name>] [verbose]
+  display ip-subnet-vlan vlan {all|<1-4094>}
   display ipsec sa [brief|<text>]
   display ipsec {proposal|policy} [<text>]
   display ipv6 interface [<interface>]
@@ -166,12 +176,16 @@ An asterisk marks commands that are written into the configuration but do not ch
   display lldp {local|statistics|tlv-config} [<text>]
   display local-user [<text>]
   display logbuffer [<text>]
+  display loopback-detect
   display mac-address [dynamic|static|sticky|security] [vlan <1-4094>|interface <interface>|<mac>]
   display mac-address bridge-domain <1-16777215>
   display mac-address dynamic <interface> [vlan <1-4094>]
   display mac-address {total-number|summary|aging-time|blackhole|flapping record|flapping|snooping} [<text>]
+  display mac-authen [interface <interface>]
+  display mac-limit [vlan <1-4094>|interface <interface>]
   display mac-vlan {mac-address {all|<mac>}|vlan <1-4094>}
   display memory-usage
+  display monitor-link group {all|<1-48>}
   display mpls interface [<text>]
   display mpls ldp
   display mpls ldp interface [<text>]
@@ -203,6 +217,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   display ntp-service sessions [verbose]
   display ntp-service status
   display ntp-service trace
+  display observe-port
   display ospf [<1-65535>] brief
   display ospf [<1-65535>] interface [<interface>|all] [verbose]
   display ospf [<1-65535>] lsdb
@@ -225,15 +240,23 @@ An asterisk marks commands that are written into the configuration but do not ch
   display policy interzone [<text>]
   display policy-based-route [<name>]
   display port vlan [<interface>] [active]
+  display port {forward-control|protected}
   display port-group [all|<name>]
   display port-isolate group {all|<1-64>}
+  display port-mirroring
   display port-security [interface <interface>]
   display power
   display ppp mp [interface <text>]
   display pppoe-client session {summary|packet} [<text>]
   display pppoe-server session {all|packet} [<text>]
   display predefined-service [<text>]
-  display qos {queue-profile|map-table|car|lr|gts|queue|configuration|wred|phb-to-lp-map|local-precedence-queue-map} [<text>]
+  display protocol-vlan vlan {all|<1-4094>}
+  display qos car {statistics interface <interface> {inbound|outbound}|{all|name <name>}}
+  display qos lr {inbound|outbound} interface <interface>
+  display qos queue {statistics interface <interface> [queue <0-7>]|statistics slot <number>}
+  display qos queue-profile {all|name <name>}
+  display qos schedule-profile {all|name <name>}
+  display qos {map-table|gts|configuration|wred|phb-to-lp-map|local-precedence-queue-map} [<text>]
   display radio {all|ap-id <number>|ap-group <name>}
   display radius-server {configuration|template} [template] [<name>]
   display rip [<1-65535>]
@@ -243,18 +266,22 @@ An asterisk marks commands that are written into the configuration but do not ch
   display rm [<text>]
   display route-policy [<name>]
   display router id
+  display rrpp {brief|verbose|statistics} [domain <1-64>] [ring <1-64>]
   display saved-configuration
   display saved-configuration last
   display schedule [<text>]
   display security-policy {all|rule {all|<name>|name <name>}}
   display serial [<text>]
   display slot [<text>]
+  display smart-link flush
+  display smart-link group {all|<1-48>}
   display snmp-agent {sys-info [contact|location|version]|community [read|write]|usm-user|group|target-host|trap all|mib-view|local-engineid|statistics}
   display ssh server status
   display ssh {server session|user-information [<name>]}
   display startup
   display station {all|ssid <name>|ap-id <number>|vlan <number>}
   display station {sta-mac <mac>|roam-track sta-mac <mac>|online-fail-record <text>|offline-record <text>|statistics}
+  display storm-control [interface <interface>]
   display stp [instance <0-4094>] [interface <interface>]
   display stp [instance <0-4094>] brief
   display stp [instance <0-4094>] interface <interface> brief
@@ -272,21 +299,26 @@ An asterisk marks commands that are written into the configuration but do not ch
   display traffic policy statistics {global [slot <number>]|interface <interface>|vlan <1-4094>} {inbound|outbound} [<text>]
   display traffic policy {interface [<interface>]|statistics-all}
   display traffic {classifier|behavior|policy} [user-defined] [<name>]
+  display traffic-applied [interface [<interface>]|global] [inbound|outbound] [<text>]
   display traffic-filter {applied-record|statistics <text>}
   display traffic-policy applied-record [<name>]
+  display traffic-statistics {interface <interface>|global} {inbound|outbound} [acl [name] <name>]
   display transceiver [<text>]
   display trapbuffer [<text>]
   display trunkmembership eth-trunk <0-63>
   display tunnel-info [all|<text>]
   display tunnel-policy [<name>]
+  display urpf [interface <interface>|statistics]
   display user-interface [<text>]
   display users
+  display vcmp status
   display version
   display vlan [<1-4094>]
   display vlan pool {all|name <name>}
   display vlan statistics [<1-4094>]
   display vlan {brief|summary}
   display vlanif
+  display voice-vlan [<1-4094>] {status|oui}
   display vrrp [interface <interface>] [<1-255>] [verbose]
   display vrrp brief
   display vrrp {statistics|protocol-information|binding} [<text>]
@@ -298,15 +330,15 @@ An asterisk marks commands that are written into the configuration but do not ch
   display zone [<name>] [interface]
   display zone name <name>
   display {authentication-scheme|authorization-scheme|accounting-scheme} [<name>]
-  display {dot1x|mac-authen|stack|gvrp|loopback-detect|storm-control|smart-link|monitor-link|rrpp|erps|observe-port|port-mirroring|voice-vlan|keychain|pki|l2tp|fr|css|access-user|authentication|user-bind|cpu-defend|netstream|nqa-agent|arp anti-attack|urpf|error-down} [<text>]
   display {firewall|nat} server-map
   display {ike statistics|ipsec statistics} [<text>]
   display {ip socket|socket} [<text>]
   display {ip|tcp|udp|icmp} statistics
   display {lacp {brief|statistics eth-trunk <0-63>}|e-trunk <number>}
-  display {ndp|ntdp|cluster|vcmp status|vlan-mapping|traffic-applied|traffic-statistics|bpdu-tunnel|l2protocol-tunnel|sflow|poe|mac-limit|auto-defend|ip source check|switchover state|efm|cfm|macsec} [<text>]
+  display {ndp|ntdp|cluster|vlan-mapping|bpdu-tunnel|l2protocol-tunnel|sflow|poe|auto-defend|switchover state|efm|cfm|macsec} [<text>]
   display {references|wlan config-errors|wlan calibrate|wlan ids|wlan ac|channel|ac protect|wids|mesh|wds|country-code|{sta-blacklist-profile|sta-whitelist-profile|traffic-profile|radio-2g-profile|radio-5g-profile|ap-system-profile|rrm-profile|wired-port-profile|air-scan-profile|wids-profile}} [<text>]
   display {rsa|dsa|ecc} local-key-pair public
+  display {stack|keychain|pki|l2tp|fr|css|cpu-defend|netstream|nqa-agent} [<text>]
   display {web-manager|user-manage|vsys|engine|profile|traffic-policy rule|policy-based-route rule|sslvpn|healthcheck|link-group} [<text>]
   ping [ip] (-c <1-1000>|-s <20-9600>|-a <ip>|-t <0-65535>|-m <1-10000>|-i <interface>|-h <1-255>|-n|-q|-f|-d|-r|-v|-vpn-instance <vpn>|-tos <number>)… <host>
   ping [ip] (-c <1-1000>|-s <20-9600>|-a <ip>|-t <0-65535>|-m <1-10000>|-i <interface>|-h <1-255>|-n|-q|-f|-d|-r|-v|-vpn-instance <vpn>|-tos <number>)… <ip>
@@ -323,7 +355,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   undo screen-length temporary
 ```
 
-## User view <...> (58)
+## User view <...> (60)
 
 ```text
 * arp-ping {ip <ip> [interface <interface>]|mac <mac> [<text>]}
@@ -334,6 +366,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   clock timezone <name> {add|minus} <hh:mm:ss>
   compare configuration [<text>]
   copy <name> <name>
+  cut access-user {all|interface <interface>|mac-address <mac>|username <name>}
   debugging <text>
   delete [/unreserved] [/force] <name>
   dir [<name>]
@@ -358,6 +391,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   reset mac-address
   reset nat session {all|<text>}
   reset ospf [<1-65535>] {process|counters} [<text>]
+  reset qos {car|queue} statistics interface <interface> [inbound|outbound]
   reset saved-configuration
   reset traffic policy statistics <text>
   reset {acl counter {all|<number>}|traffic-filter statistics [<text>]}
@@ -386,7 +420,7 @@ An asterisk marks commands that are written into the configuration but do not ch
 * {undelete|zip|unzip|execute|patch|upgrade|license|fixdisk|trace|kill|local-user|hwtacacs-user|check|bootrom|firmware|installfeature|attach|slot} [<text>]
 ```
 
-## System view [...] (559)
+## System view [...] (587)
 
 ```text
   aaa
@@ -397,9 +431,9 @@ An asterisk marks commands that are written into the configuration but do not ch
 * acl threshold-alarm <text>
 * anti-ddos <text>
 * api
-  application name <name>
+* application name <name>
 * arp anti-attack <text>
-* arp detection enable
+  arp detection enable
 * arp gratuitous-arp <text>
 * arp ip-conflict-detect enable
 * arp learning <text>
@@ -413,9 +447,9 @@ An asterisk marks commands that are written into the configuration but do not ch
 * assign <text>
 * assign forward nvo3 <text>
 * attack-defend <text>
-  auth-policy
-* authentication mode {common|unified}
-* authentication-profile name <name>
+* auth-policy
+  authentication mode {common|unified}
+  authentication-profile name <name>
 * auto-defend <text>
 * autoconfig enable
   bfd
@@ -439,7 +473,7 @@ An asterisk marks commands that are written into the configuration but do not ch
 * css {enable|id <number>|priority <number>|mode {lpu|css-card}}
 * cwmp <text>
 * dcn
-  decryption-policy
+* decryption-policy
 * dfs-group <text>
   dhcp enable
 * dhcp option82 <text>
@@ -467,23 +501,24 @@ An asterisk marks commands that are written into the configuration but do not ch
   dns resolve
   dns server <ip>
 * dns spoofing <text>
-  dns transparent-policy
+* dns transparent-policy
 * domain <text>
-* dot1x authentication-method {chap|pap|eap}
+  dot1x authentication-method {chap|pap|eap}
 * dot1x dhcp-trigger
-* dot1x enable [interface <text>]
-* dot1x free-ip <text>
-* dot1x max-user <text>
-* dot1x quiet-period
-* dot1x timer <text>
-* dot1x-access-profile name <name>
+  dot1x enable [interface <text>]
+  dot1x enable interface <interface> [to <interface>]
+  dot1x free-ip <text>
+  dot1x max-user <text>
+  dot1x quiet-period
+  dot1x timer <text>
+  dot1x-access-profile name <name>
   drop <text>
   drop-profile <name>
-  e-trunk <1-16>
+* e-trunk <1-16>
 * efm enable
 * engine configuration commit
   erps ring <1-255>
-* error-down auto-recovery cause <name> interval <number>
+  error-down auto-recovery cause <name> interval <30-86400>
 * evpn
 * evpn source-address <ip>
   evpn-overlay enable
@@ -503,16 +538,16 @@ An asterisk marks commands that are written into the configuration but do not ch
   firewall zone [name] <name> [id <4-99>]
 * firewall-nat session <text>
 * fr <text>
-* free-rule-template name <name>
+  free-rule-template name <name>
   ftp server enable
 * ftp server port <number>
 * ftp server {acl|source|default-directory} <text>
 * ftp {timeout|acl|source} <text>
 * geo-location <text>
-* gvrp
+  gvrp
   header <text>
 * healthcheck enable
-  healthcheck name <name>
+* healthcheck name <name>
 * host collect protocol bgp
   hrp adjust ospf-cost enable
 * hrp adjust {bgp-cost|ospfv3-cost} enable
@@ -579,9 +614,9 @@ An asterisk marks commands that are written into the configuration but do not ch
 * ip route-static {frr|track} <text>
   ip rpf-route-static <ip> <mask> {<ip>|<interface> [<ip>]} [preference <1-255>]
   ip service-set <name> type {object|group} [<number>]
-* ip source check user-bind enable
+  ip source check user-bind enable
 * ip tunnel mode vxlan
-* ip urpf {strict|loose}
+  ip urpf {strict|loose} [allow-default-route]
   ip vpn-instance <name>
   ip-link <1-255> destination <ip> (interface <interface>|mode {icmp|arp}|timer <number>)…
   ip-link check enable
@@ -591,7 +626,7 @@ An asterisk marks commands that are written into the configuration but do not ch
 * ipsec invalid-spi-recovery enable
   ipsec policy <name> <1-10000> {manual|isakmp} [template <name>]
 * ipsec policy-template <name> <1-10000>
-  ipsec profile <name>
+* ipsec profile <name>
   ipsec proposal <name>
 * ipsec sa global-duration <text>
   ipv6
@@ -605,12 +640,12 @@ An asterisk marks commands that are written into the configuration but do not ch
   ipv6 route-static <ipv6> <0-128> <ipv6> (preference <1-255>|tag <1-4294967295>|permanent|track bfd-session <bfd>|track nqa <name> <name>|track ip-link <ipl>)… [description <text>]
 * isdn <text>
   isis [<1-65535>] [vpn-instance <vpn>]
-  isp name <name>
+* isp name <name>
 * keep-alive <text>
-  keychain <name> [mode {absolute|periodic daily|periodic weekly}]
+* keychain <name> [mode {absolute|periodic daily|periodic weekly}]
 * l2tp domain <text>
 * l2tp enable
-  l2tp-group <1-1000>
+* l2tp-group <1-1000>
 * lacp e-trunk <text>
   lacp priority <0-65535>
 * license <text>
@@ -624,23 +659,24 @@ An asterisk marks commands that are written into the configuration but do not ch
 * load-balance-profile <name>
 * local-user <text>
 * log type <text>
-* loop-detection <text>
-* loopback-detect enable
-* loopback-detect packet vlan <text>
-* loopback-detect recovery-time <number>
+  loop-detection <text>
+  loopback-detect enable
+  loopback-detect packet vlan <text>
+  loopback-detect recovery-time <number>
 * m-lag <text>
-* mac-access-profile name <name>
+  mac-access-profile name <name>
 * mac-address aging-time <text>
-* mac-address blackhole <mac> [vlan <1-4094>]
-* mac-address flapping detection
+  mac-address blackhole <mac> [vlan <1-4094>]
+  mac-address flapping detection
 * mac-address learning <text>
   mac-address static <mac> <interface> vlan <1-4094>
 * mac-address threshold-alarm <text>
 * mac-address trap <text>
-* mac-authen [interface <text>]
-* mac-authen domain <name>
-* mac-authen timer <text>
-* mac-authen username <text>
+  mac-authen [interface <text>]
+  mac-authen domain <name>
+  mac-authen interface <interface> [to <interface>]
+  mac-authen timer <text>
+  mac-authen username <text>
 * mld-snooping enable
   monitor-link group <1-48>
   mpls
@@ -649,7 +685,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   mpls ldp remote-peer <name>
   mpls lsr-id <ip>
 * msdp
-  multi-interface
+* multi-interface
 * multicast ipv6 routing-enable
   multicast routing-enable
 * multicast {load-splitting|oversize-forwarding|forwarding-table|layer-3|mtrace|cac|invalid-packet} [<text>]
@@ -692,50 +728,49 @@ An asterisk marks commands that are written into the configuration but do not ch
   ntp-service unicast-peer <ip> [<text>]
   ntp-service unicast-server <ip> (authentication-keyid <1-4294967295>|source-interface <interface>|preference|version <1-4>)…
 * ntp-service {multicast-server|max-dynamic-sessions|kod-enable|discard|server-source|in-interface} [<text>]
-* observe-port [<1-8>] interface <interface>
-* observing-port <1-8> interface <interface>
+  observe-port [<1-8>] interface <interface>
+  observing-port <1-8> interface <interface>
   ospf [<1-65535>] (router-id <ip>|vpn-instance <vpn>)…
 * ospf valid-ttl-hops <text>
   ospfv3 [<1-65535>]
-  password-policy
+* password-policy
 * pcp enable
   pim
 * pki <text>
-  pki {realm|entity} <name>
+* pki {realm|entity} <name>
 * poe <text>
   policy interzone <name> <name> {inbound|outbound}
-  policy-based-route
+* policy-based-route
   policy-based-route <name> {permit|deny} node <0-65535>
   port-group <name>
   port-group group-member <interface> [to <interface>] [<interface>] [<interface>] [<interface>]
 * port-isolate mode {l2|all}
-* port-security <text>
-* portal free-rule <text>
-* portal local-server https <text>
-* portal local-server ip <ip>
-* portal quiet-period
-* portal-access-profile name <name>
+  portal free-rule <text>
+  portal local-server https <text>
+  portal local-server ip <ip>
+  portal quiet-period
+  portal-access-profile name <name>
 * pppoe-server <text>
-  profile type <name> name <name>
-* qos car <name> cir <number> [<text>]
+* profile type <name> name <name>
+  qos car <name> cir <8-4294967295> [pir <8-4294967295>] [cbs <1-4294967295>] [pbs <1-4294967295>] [<text>]
 * qos local-precedence-queue-map <text>
   qos map-table {dot1p-dot1p|dot1p-dp|dot1p-dscp|dot1p-lp|dscp-dot1p|dscp-dp|dscp-dscp|dscp-lp|exp-exp}
 * qos overhead layer {link|physics}
   qos queue-profile <name>
-* qos schedule-profile <name>
+  qos schedule-profile <name>
 * qos sred <text>
 * qos user-queue <text>
-  quota-policy
+* quota-policy
   radius-server template <name>
 * radius-server {authorization <ip> <text>|dead-interval <number>|dead-count <number>|detect-cycle <number>|session-manage <text>}
-  resource-class <name>
+* resource-class <name>
   rip [<1-65535>] [vpn-instance <vpn>]
   ripng [<1-65535>]
 * route recursive-lookup <text>
   route-policy <name> {permit|deny} node <0-65535>
   router id <ip>
   rrpp domain <1-64>
-* rrpp enable
+  rrpp enable
 * rsa peer-public-key <name> [encoding-type {der|openssh|pem}]
   run <text>
 * schedule <text>
@@ -820,19 +855,25 @@ An asterisk marks commands that are written into the configuration but do not ch
   traffic classifier <name> [operator {and|or}]
   traffic policy <name> [match-order {config|auto}]
   traffic-filter [vlan <1-4094>] {inbound|outbound} {acl {[ipv4] <2000-4999>|name <name>}|<2000-4999>}
-* traffic-limit {inbound|outbound} <text>
-* traffic-mirror {inbound|outbound} <text>
-  traffic-policy
+  traffic-limit inbound acl {[name] <name>} [rule <number>] cir <8-4294967295> [pir <8-4294967295>] [cbs <number>] [pbs <number>] [<text>]
+  traffic-limit outbound acl {[name] <name>} [rule <number>] cir <8-4294967295> [pir <8-4294967295>] [cbs <number>] [pbs <number>] [<text>]
+  traffic-mirror inbound acl {[name] <name>} [rule <number>] to observe-port [<1-8>]
+  traffic-mirror outbound acl {[name] <name>} [rule <number>] to observe-port [<1-8>]
+* traffic-policy
   traffic-policy <name> global inbound
   traffic-policy <name> global outbound
-* traffic-redirect {inbound|outbound} <text>
-* traffic-remark {inbound|outbound} <text>
-* traffic-secure {inbound|outbound} <text>
-* traffic-statistic {inbound|outbound} <text>
+  traffic-redirect inbound acl {[name] <name>} [rule <number>] {ip-nexthop <ip>|interface <interface>|cpu}
+  traffic-remark inbound acl {[name] <name>} [rule <number>] {dscp <name>|ip-precedence <0-7>|8021p <0-7>|local-precedence <name>|vlan-id <1-4094>|destination-mac <mac>}
+  traffic-remark outbound acl {[name] <name>} [rule <number>] {dscp <name>|ip-precedence <0-7>|8021p <0-7>|local-precedence <name>|vlan-id <1-4094>|destination-mac <mac>}
+  traffic-secure inbound acl {[name] <name>} [rule <number>]
+  traffic-secure outbound acl {[name] <name>} [rule <number>]
+  traffic-statistic inbound acl {[name] <name>} [rule <number>] [by-bytes]
+  traffic-statistic outbound acl {[name] <name>} [rule <number>] [by-bytes]
 * transceiver <text>
   tunnel-policy <name>
   undo acl ipv6 {all|[number] <2000-3999>|name <name>}
   undo acl {[number] <2000-4999>|name <name>|all}
+  undo authentication-profile name <name>
   undo bfd
   undo bfd <name>
   undo bgp [<as>]
@@ -841,11 +882,13 @@ An asterisk marks commands that are written into the configuration but do not ch
 * undo dcn
   undo dhcp enable
   undo dhcpv6 pool <name>
+  undo dot1x-access-profile name <name>
   undo drop-profile <name>
   undo erps ring <1-255>
   undo firewall packet-filter default permit all
   undo firewall zone <name>
   undo firewall zone name <name>
+  undo free-rule-template name <name>
   undo ftp server enable
   undo hrp auto-sync [config|connection-status]
   undo hrp interface [<text>]
@@ -872,6 +915,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   undo isis <1-65535>
   undo keychain <name>
   undo l2tp-group <1-1000>
+  undo mac-access-profile name <name>
   undo mac-address [<text>]
   undo monitor-link group <1-48>
   undo mpls
@@ -887,7 +931,9 @@ An asterisk marks commands that are written into the configuration but do not ch
   undo pki {realm|entity} <name>
   undo policy-based-route <name> [node <0-65535>]
   undo port-group <name>
+  undo portal-access-profile name <name>
   undo qos queue-profile <name>
+  undo qos schedule-profile <name>
   undo radius-server template <name>
   undo rip <1-65535>
   undo ripng <1-65535>
@@ -907,38 +953,54 @@ An asterisk marks commands that are written into the configuration but do not ch
   undo time-range <name> [<text>]
   undo traffic {classifier|behavior|policy} <name>
   undo traffic-filter [vlan <1-4094>] {inbound|outbound} [<text>]
+  undo traffic-limit inbound acl [name] <name> [<text>]
+  undo traffic-limit outbound acl [name] <name> [<text>]
+  undo traffic-mirror inbound acl [name] <name> [<text>]
+  undo traffic-mirror outbound acl [name] <name> [<text>]
   undo traffic-policy [<name>] global inbound
   undo traffic-policy [<name>] global outbound
+  undo traffic-redirect inbound acl [name] <name> [<text>]
+  undo traffic-remark inbound acl [name] <name> [<text>]
+  undo traffic-remark outbound acl [name] <name> [<text>]
+  undo traffic-secure inbound acl [name] <name> [<text>]
+  undo traffic-secure outbound acl [name] <name> [<text>]
+  undo traffic-statistic inbound acl [name] <name> [<text>]
+  undo traffic-statistic outbound acl [name] <name> [<text>]
   undo tunnel-policy <name>
+  undo user-bind static (ip-address <ip>|mac-address <mac>|interface <interface>|vlan <1-4094>)…
   undo vlan <1-4094>
   undo vlan batch <vlan-list>
   undo vlan pool <name>
+  undo web-auth-server <name>
 * undo web-manager security enable
 * update <text>
 * uplink <text>
-  url-filter profile name <name>
+* url-filter profile name <name>
 * url-template name <name>
-* urpf slot <number>
-* user-bind static <text>
+  urpf slot <number>
+  user-bind static (ip-address <ip>|mac-address <mac>|interface <interface>|vlan <1-4094>)…
   user-interface maximum-vty <0-15>
   user-interface vty <0-20> [<0-20>]
   user-interface {console|con} 0
 * user-manage <text>
 * v-gateway <text>
-* vcmp <text>
+  vcmp authentication sha2-256 password <name>
+  vcmp device-id <name>
+  vcmp domain <name>
+  vcmp role {server|client|silent|transparent}
   vlan <1-4094>
   vlan batch <vlan-list>
   vlan pool <name>
 * vlan precedence <text>
 * vlan reserved <text>
-* voice-vlan mac-address <mac> mask <mac> [description <text>]
+  voice-vlan mac-address <mac> mask <mac> [description <text>]
 * vrrp <text>
 * vsi <name> [auto|static]
 * vsys enable
-  vsys name <name>
+* vsys name <name>
 * vxlan tunnel-status track <text>
 * warranty <text>
-* web-auth-server <name> [<text>]
+  web-auth-server <name>
 * web-manager <text>
   wlan [ac]
 * wlan ac protect <text>
@@ -950,7 +1012,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   {ssh|sftp|scp} <text>
 ```
 
-## Interface (504)
+## Interface (537)
 
 ```text
 * admin-vrrp <text>
@@ -959,10 +1021,12 @@ An asterisk marks commands that are written into the configuration but do not ch
 * anti-ddos flow-statistic enable
 * arp <text>
 * arp anti-attack <text>
+  arp anti-attack check user-bind check-item {ip-address|mac-address|vlan}
+  arp anti-attack check user-bind enable
   arp broadcast enable
 * arp broadcast-detect enable
 * arp collect host enable
-* arp detection trusted
+  arp detection trusted
   arp distribute-gateway enable
 * arp expire-time <number>
 * arp generate-rd-table enable
@@ -970,10 +1034,12 @@ An asterisk marks commands that are written into the configuration but do not ch
   arp-proxy enable
   arp-proxy inner-sub-vlan-proxy enable
   arp-proxy inter-sub-vlan-proxy enable
-* authentication guest-vlan <number>
-* authentication restrict-vlan <number>
-* authentication {dot1x|mac-authen|portal} [<text>]
-* authentication-profile <name>
+  authentication dot1x
+  authentication guest-vlan <number>
+  authentication mac-authen
+  authentication portal
+  authentication restrict-vlan <number>
+  authentication-profile <name>
   bandwidth <number>
 * bandwidth {ingress|egress} <text>
   baudrate <number>
@@ -982,8 +1048,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   bpdu enable
 * bpdu-tunnel <text>
   bridge-domain <1-16777215>
-* broadcast-suppression <number>
-* broadcast-suppression {packets|cir} <text>
+  broadcast-suppression {<0-100>|packets <0-148810000>|cir <0-100000000> [cbs <number>]}
 * carrier <text>
 * cfm <text>
   clock {rate|cpu-fast-sync} [<number>]
@@ -1022,13 +1087,13 @@ An asterisk marks commands that are written into the configuration but do not ch
   dialer-group <1-255>
 * dialer-route <text>
   dot1q termination vid <1-4094>
-* dot1x authentication-method {chap|pap|eap}
-* dot1x enable
-* dot1x max-user <number>
-* dot1x port-control {auto|authorized-force|unauthorized-force}
-* dot1x port-method {mac|port}
-* dot1x reauthenticate
-* dot1x timer <text>
+  dot1x authentication-method {chap|pap|eap}
+  dot1x enable
+  dot1x max-user <number>
+  dot1x port-control {auto|authorized-force|unauthorized-force}
+  dot1x port-method {mac|port}
+  dot1x reauthenticate
+  dot1x timer <text>
   duplex {full|half}
 * e-trunk <text>
 * eee enable
@@ -1036,7 +1101,7 @@ An asterisk marks commands that are written into the configuration but do not ch
 * enable snmp trap updown
 * encapsulation {dot1q [vid <1-4094>]|untag|default|qinq vid <1-4094> ce-vid <1-4094>}
 * energy-efficient-ethernet enable
-* erps ring <1-255> [rpl {owner|neighbour}]
+  erps ring <1-255> [rpl {owner|neighbour}]
   eth-trunk <0-63>
   eth-trunk <0-63> mode {active|passive}
 * firewall defend <text>
@@ -1050,8 +1115,8 @@ An asterisk marks commands that are written into the configuration but do not ch
 * gateway <ip>
   gre checksum
   gre key [cipher|plain] <name>
-* gvrp
-* gvrp registration {normal|fixed|forbidden}
+  gvrp
+  gvrp registration {normal|fixed|forbidden}
 * healthcheck <name>
 * hrp track {active|standby|master|slave}
 * icmp <text>
@@ -1074,12 +1139,12 @@ An asterisk marks commands that are written into the configuration but do not ch
 * ip netstream <text>
   ip policy-based-route <name>
 * ip redirects
-* ip source check user-bind check-item <text>
-* ip source check user-bind enable
+  ip source check user-bind check-item <text>
+  ip source check user-bind enable
 * ip tcp <text>
 * ip unreachables
 * ip verify <text>
-* ip-subnet-vlan enable [priority]
+  ip-subnet-vlan enable [priority]
   ipsec policy <name>
 * ipsec profile <name>
   ipv6 address <ipv6/len> [eui-64]
@@ -1142,24 +1207,22 @@ An asterisk marks commands that are written into the configuration but do not ch
 * local-preference enable
 * loop-detection <text>
 * loopback {internal|local}
-* loopback-detect action {block|shutdown|trap|nolearn|quitvlan}
-* loopback-detect enable
-* loopback-detect packet vlan <text>
+  loopback-detect action {block|shutdown|trap|nolearn|quitvlan}
+  loopback-detect enable
+  loopback-detect packet vlan <text>
 * mac-address <mac>
-* mac-address learning disable [action {discard|forward}]
+  mac-address learning disable [action {discard|forward}]
 * mac-address learning priority <number>
 * mac-address trap <text>
-* mac-authen
-* mac-authen domain <name>
-* mac-authen max-user <number>
-* mac-limit <text>
-* mac-limit maximum <number>
+  mac-authen
+  mac-authen domain <name>
+  mac-authen max-user <number>
+  mac-limit (maximum <0-32768>|action {discard|forward}|alarm {enable|disable})…
   mac-vlan enable
 * management-interface
   max active-linknumber <1-8>
 * max bandwidth-affected-linknumber <number>
-* mirror to observe-port <1-8> {inbound|outbound|both}
-* mirroring to observe-port <text>
+  mirror to observe-port [<1-8>] {inbound|outbound|both}
 * mld <text>
 * mld enable
 * mode l3
@@ -1250,7 +1313,8 @@ An asterisk marks commands that are written into the configuration but do not ch
 * pip-source <ip> peer <ip> [<text>]
 * poe <text>
   port default vlan <1-4094>
-* port discard {tagged-packet|untagged-packet}
+  port discard tagged-packet
+  port discard untagged-packet
 * port forwarding disable
   port hybrid pvid vlan <1-4094>
   port hybrid {tagged|untagged} vlan {all|<vlan-list>}
@@ -1258,8 +1322,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   port link-type {access|trunk|hybrid|dot1q-tunnel}
 * port media type {copper|fiber}
   port mux-vlan enable
-* port priority <0-7>
-* port protocol-vlan <text>
+  port priority <0-7>
   port trunk allow-pass vlan {all|<vlan-list>}
   port trunk pvid vlan <1-4094>
   port vlan-mapping vlan <vlan-list> map-vlan <1-4094>
@@ -1267,7 +1330,7 @@ An asterisk marks commands that are written into the configuration but do not ch
 * port-auto-sleep enable
 * port-group <name>
   port-isolate enable [group <1-64>]
-* port-mirroring to observe-port <1-8> {inbound|outbound|both}
+  port-mirroring to observe-port <1-8> {inbound|outbound|both}
 * port-security aging-time <1-1440>
   port-security enable
   port-security mac-address sticky
@@ -1275,6 +1338,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   port-security max-mac-num <1-4096>
   port-security protect-action {protect|restrict|shutdown}
 * portal <text>
+  portal local-server enable
   portswitch
   ppp authentication-mode {pap|chap} [pap|chap] [domain <name>]
   ppp chap password {cipher|simple} <name>
@@ -1289,25 +1353,33 @@ An asterisk marks commands that are written into the configuration but do not ch
 * ppp timer <text>
   pppoe-client dial-bundle-number <1-255> [on-demand] [<text>]
   pppoe-server bind virtual-template <0-1023>
-* protocol-vlan vlan <text>
+  protocol-vlan vlan <1-4094> {all|<0-15> [to <0-15>]} [priority <0-7>]
 * qinq protocol <name>
   qinq termination pe-vid <1-4094> ce-vid <vlan-list>
   qinq vlan-translation enable
 * qos bandwidth <text>
-* qos car <name> {inbound|outbound}
-* qos car {inbound|outbound} [acl <2000-3999>|<name>] [cir <number>] [<text>]
+  qos car <name> inbound
+  qos car <name> outbound
+  qos car inbound <name>
+  qos car inbound [acl <2000-4999>|destination-ip-address <text>|source-ip-address <text>] cir <8-4294967295> [pir <8-4294967295>] [cbs <1-4294967295>] [pbs <1-4294967295>] [<text>]
+  qos car outbound <name>
+  qos car outbound [acl <2000-4999>|destination-ip-address <text>|source-ip-address <text>] cir <8-4294967295> [pir <8-4294967295>] [cbs <1-4294967295>] [pbs <1-4294967295>] [<text>]
+  qos drr [<text>]
+  qos gts [acl <2000-3999>] cir <8-4294967295> [cbs <number>] [<text>]
 * qos gts adaptation-profile <name>
-* qos gts cir <number> [<text>]
-* qos lr cir <number> [<text>]
-* qos lr {inbound|outbound} [cir] <number> [<text>]
+  qos lr {cir <8-4294967295>|pct <1-100>} [cbs <number>] [outbound] [<text>]
+  qos lr {inbound|outbound} [cir] <8-4294967295> [cbs <number>] [<text>]
 * qos phb marking {8021p|dscp} [enable]
-* qos queue <0-7> <text>
-* qos queue-profile <name>
+  qos pq [<text>]
+  qos queue <0-7> shaping cir <8-10000000> pir <8-10000000> [cbs <number> pbs <number>]
+  qos queue <0-7> {wrr|drr|wfq} weight <0-127>
+  qos queue-profile <name>
 * qos reserved-bandwidth pct <1-100>
-* qos schedule-profile <name>
+  qos schedule-profile <name>
 * qos sred <text>
+  qos wfq [<text>]
 * qos wred <name>
-* qos {pq|wrr|drr|wfq} [<text>]
+  qos wrr [<text>]
 * redirect-reverse next-hop <ip>
   remote address {<ip>|pool <pool>}
   restart
@@ -1332,17 +1404,17 @@ An asterisk marks commands that are written into the configuration but do not ch
   service-manage {all|http|https|ping|ssh|snmp|telnet|netconf} {permit|deny}
 * set flow-stat interval <number>
   shutdown
-* smart-link flush receive control-vlan <text>
+  smart-link flush receive control-vlan <text>
   source <ip>
   source {<ip>|<ipv6>|<interface>}
   speed <name>
 * stack-port <name>
 * standby <text>
 * statistic enable [<name>]
-* storm-control action {block|error-down|shutdown}
-* storm-control enable {log|trap}
-* storm-control interval <number>
-* storm-control {broadcast|multicast|unicast} <text>
+  storm-control action {block|error-down|shutdown}
+  storm-control enable {log|trap}
+  storm-control interval <number>
+  storm-control {broadcast|multicast|unicast} min-rate [percent|kbps|cir] <1-100000000> max-rate [percent|kbps|cir] <1-100000000>
   stp [instance <0-4094>] cost <1-200000000>
   stp [instance <0-4094>] port priority <0-240>
 * stp binding process <text>
@@ -1366,18 +1438,23 @@ An asterisk marks commands that are written into the configuration but do not ch
   traffic-filter {inbound|outbound} acl ipv6 {<2000-3999>|name <name>}
   traffic-filter {inbound|outbound} ipv6 acl {<2000-3999>|name <name>}
   traffic-filter {inbound|outbound} {acl {[ipv4] <2000-4999>|name <name>}|<2000-4999>}
-* traffic-limit <text>
-* traffic-mirror {inbound|outbound} <text>
+  traffic-limit inbound acl {[name] <name>} [rule <number>] cir <8-4294967295> [pir <8-4294967295>] [cbs <number>] [pbs <number>] [<text>]
+  traffic-limit outbound acl {[name] <name>} [rule <number>] cir <8-4294967295> [pir <8-4294967295>] [cbs <number>] [pbs <number>] [<text>]
+  traffic-mirror inbound acl {[name] <name>} [rule <number>] to observe-port [<1-8>]
+  traffic-mirror outbound acl {[name] <name>} [rule <number>] to observe-port [<1-8>]
   traffic-policy <name> inbound
   traffic-policy <name> outbound
-* traffic-redirect {inbound|outbound} <text>
-* traffic-remark {inbound|outbound} <text>
-* traffic-secure {inbound|outbound} <text>
+  traffic-redirect inbound acl {[name] <name>} [rule <number>] {ip-nexthop <ip>|interface <interface>|cpu}
+  traffic-remark inbound acl {[name] <name>} [rule <number>] {dscp <name>|ip-precedence <0-7>|8021p <0-7>|local-precedence <name>|vlan-id <1-4094>|destination-mac <mac>}
+  traffic-remark outbound acl {[name] <name>} [rule <number>] {dscp <name>|ip-precedence <0-7>|8021p <0-7>|local-precedence <name>|vlan-id <1-4094>|destination-mac <mac>}
+  traffic-secure inbound acl {[name] <name>} [rule <number>]
+  traffic-secure outbound acl {[name] <name>} [rule <number>]
 * traffic-shaping <text>
-* traffic-statistic {inbound|outbound} <text>
+  traffic-statistic inbound acl {[name] <name>} [rule <number>] [by-bytes]
+  traffic-statistic outbound acl {[name] <name>} [rule <number>] [by-bytes]
   trunkport <interface> [to <interface>] [<interface>] [<interface>] [<interface>]
   trunkport <name> <name> to <name>
-* trust upstream <name>
+  trust upstream <name>
 * trust {dscp|8021p}
   tunnel-protocol mpls te
   tunnel-protocol {gre [p2p|p2mp]|none|ipsec|ipv4-ipv6|ipv6-ipv4 [6to4|isatap]}
@@ -1392,6 +1469,7 @@ An asterisk marks commands that are written into the configuration but do not ch
 * undo ip redirects
   undo ipv6 address <ipv6/len> [eui-64]
   undo ipv6 nd ra halt
+  undo mac-limit [<text>]
   undo mode
   undo nat outbound <2000-3999> [<text>]
   undo nat server <text>
@@ -1408,6 +1486,10 @@ An asterisk marks commands that are written into the configuration but do not ch
   undo port trunk allow-pass vlan {all|<vlan-list>}
   undo port trunk pvid vlan
   undo portswitch
+  undo protocol-vlan {all|vlan <1-4094> [all|<0-15>]}
+  undo qos car inbound [<text>]
+  undo qos car outbound [<text>]
+  undo qos lr [inbound|outbound] [<text>]
   undo rip {output|input}
   undo service-manage enable
   undo shutdown
@@ -1418,24 +1500,37 @@ An asterisk marks commands that are written into the configuration but do not ch
   undo stp enable
   undo traffic-filter {inbound|outbound} [<text>]
   undo traffic-filter {inbound|outbound} {acl ipv6|ipv6 acl} [<text>]
+  undo traffic-limit inbound acl [name] <name> [<text>]
+  undo traffic-limit outbound acl [name] <name> [<text>]
+  undo traffic-mirror inbound acl [name] <name> [<text>]
+  undo traffic-mirror outbound acl [name] <name> [<text>]
   undo traffic-policy [<name>] inbound
   undo traffic-policy [<name>] outbound
+  undo traffic-redirect inbound acl [name] <name> [<text>]
+  undo traffic-remark inbound acl [name] <name> [<text>]
+  undo traffic-remark outbound acl [name] <name> [<text>]
+  undo traffic-secure inbound acl [name] <name> [<text>]
+  undo traffic-secure outbound acl [name] <name> [<text>]
+  undo traffic-statistic inbound acl [name] <name> [<text>]
+  undo traffic-statistic outbound acl [name] <name> [<text>]
   undo trunkport <interface> [to <interface>]
   undo vni <1-16777215> [head-end peer-list [protocol bgp|<ip>]]
   undo vrrp vrid <1-255> [<text>]
   undo vrrp6 vrid <1-255> [<text>]
 * unicast-suppression <number>
 * unknown-unicast <text>
-* urpf {strict|loose} [<text>]
+  urpf {strict|loose} [allow-default-route]
+  vcmp disable
   virtualbaudrate <number>
   vlan-type dot1q <1-4094>
 * vni <1-16777215> associate vpn-instance <name>
   vni <1-16777215> head-end peer-list {protocol bgp|<ip> [<ip>] [<ip>] [<ip>] [<ip>] [<ip>] [<ip>] [<ip>]}
 * vni <1-16777215> mcast-group <ip>
-* voice-vlan <number> enable
-* voice-vlan legacy enable
-* voice-vlan mode {auto|manual}
-* voice-vlan security enable
+  voice-vlan <2-4094> enable [include-untagged]
+  voice-vlan legacy enable
+  voice-vlan mode {auto|manual}
+  voice-vlan remark-mode {vlan|mac-address}
+  voice-vlan security enable
 * vrrp <text>
 * vrrp recover-delay <number>
   vrrp vrid <1-255> authentication-mode {md5|simple} [plain|cipher] <name>
@@ -1455,16 +1550,17 @@ An asterisk marks commands that are written into the configuration but do not ch
   vrrp6 vrid <1-255> track interface <interface> [reduced <1-255>]
   vrrp6 vrid <1-255> virtual-ip <ipv6> [link-local]
   vxlan anycast-gateway enable
-* web-auth-server <text>
+  web-auth-server <text>
   zone <name>
 ```
 
-## VLAN (50)
+## VLAN (52)
 
 ```text
   access-vlan <vlan-list>
   aggregate-vlan
 * arp anti-attack <text>
+  arp anti-attack check user-bind enable
 * broadcast-suppression <number>
   description <text>
 * dhcp snooping check <text>
@@ -1483,21 +1579,21 @@ An asterisk marks commands that are written into the configuration but do not ch
 * igmp-snooping robust-count <number>
 * igmp-snooping router-aging-time <number>
 * igmp-snooping version <1-3>
-* ip source check user-bind enable
-* ip-subnet-vlan <text>
+  ip source check user-bind enable
+  ip-subnet-vlan [<1-12>] ip <ip> <mask> [priority <0-7>]
 * mac-address <text>
-* mac-address learning disable
-* mac-limit <text>
+  mac-address learning disable
+  mac-limit (maximum <0-32768>|action {discard|forward}|alarm {enable|disable})…
   mac-vlan mac-address <mac> [<mac>] [priority <0-7>]
 * management-vlan
 * multicast drop-unknown
 * multicast layer-2 source-lifetime <number>
   mux-vlan
   name <text>
-* policy-vlan <text>
+  policy-vlan mac-address <mac> ip <ip> [interface <interface>] [priority <0-7>]
   port <interface> [to <interface>]
 * protocol-transparent
-* protocol-vlan <text>
+  protocol-vlan [<0-15>] {ipv4|ipv6|at|mode {ethernetv2-etype <name>|llc <text>|snap-etype <name>}}
 * statistic enable
   subordinate group <vlan-list>
   subordinate separate <vlan-list>
@@ -1506,12 +1602,13 @@ An asterisk marks commands that are written into the configuration but do not ch
   traffic-policy <name> outbound
   undo access-vlan [<vlan-list>]
   undo igmp-snooping enable
+  undo ip-subnet-vlan {all|<1-12>}
+  undo mac-limit [<text>]
   undo subordinate group [<vlan-list>]
   undo subordinate separate [<vlan-list>]
   undo traffic-policy [<name>] inbound
   undo traffic-policy [<name>] outbound
 * unknown-unicast discard
-* voice-vlan <text>
 ```
 
 ## MSTP region (7)
@@ -2039,11 +2136,11 @@ An asterisk marks commands that are written into the configuration but do not ch
 ## QoS queues and maps (6)
 
 ```text
-* input <0-63> [to <0-63>] output <0-63>
-* queue {<0-7> [to <0-7>]} {gts cir <number> [cbs <number>]|drop-profile <name>|weight <number>|length <text>}
-* schedule <text>
+  input <0-63> [to <0-63>] output <0-63>
+  queue {<0-7> [to <0-7>]} {gts cir <number> [cbs <number>]|drop-profile <name>|weight <number>|length <text>}
+  schedule <text>
   wred {dscp|ip-precedence}
-* {8021p-inbound|8021p-outbound|ip-dscp-inbound|ip-dscp-outbound|mpls-exp-inbound|mpls-exp-outbound} <text>
+  {8021p-inbound|8021p-outbound|ip-dscp-inbound|ip-dscp-outbound|mpls-exp-inbound|mpls-exp-outbound} <text>
 * {dscp|ip-precedence|color} <text>
 ```
 
@@ -2174,41 +2271,57 @@ An asterisk marks commands that are written into the configuration but do not ch
   undo rule <0-4294967294> [<text>]
 ```
 
-## Traffic policies (MQC) (33)
+## Traffic policies (MQC) (49)
 
 ```text
 * accounting
-* car <1-4294967295> [<text>]
-* car cir <1-4294967295> [<text>]
+  car <8-4294967295> [cbs <1-4294967295>] [pbs <1-4294967295>] [<text>]
+  car cir <8-4294967295> [pir <8-4294967295>] [cbs <1-4294967295>] [pbs <1-4294967295>] [<text>]
   classifier <name> behavior <name>
   deny
 * drop-profile <name>
-* gts cir <1-4294967295> [<text>]
+  gts cir <8-4294967295> [cbs <number>] [<text>]
   if-match 8021p <0-7>
   if-match acl <acl>
   if-match any
+* if-match cvlan-8021p <0-7>
+* if-match cvlan-id <1-4094>
   if-match destination-mac <mac> [<mac>]
+* if-match double-tag
   if-match dscp <text>
+* if-match flow-id <name>
+* if-match fr-de
   if-match inbound-interface <interface>
+  if-match ip-precedence <0-7>
   if-match ipv6 acl <name>
+  if-match l2-protocol <name>
   if-match protocol {ip|ipv6|tcp|udp|icmp}
+  if-match qos-group <1-99>
+  if-match rtp start-port <2000-65535> end-port <2000-65535>
   if-match source-mac <mac> [<mac>]
+  if-match tcp [<text>]
   if-match vlan-id <1-4094>
-* if-match {ip-precedence|l2-protocol|tcp|cvlan-id|cvlan-8021p|rtp|flow-id|double-tag|fr-de|qos-group} [<text>]
 * ip-prefix <text>
-* mirroring to observe-port <number>
+  mirroring to observe-port [<1-8>]
 * nest top-most vlan-id <1-4094>
   permit
-* queue wfq [queue-number <number>]
-* queue {af|ef|llq} bandwidth <text>
+  queue wfq [queue-number <number>]
+  queue {af|ef|llq} bandwidth {pct <1-100>|<8-4294967295>} [cbs <number>]
   redirect interface <interface>
   redirect ip-nexthop <ip>
   remark 8021p <0-7>
+* remark cvlan-id <1-4094>
+* remark destination-mac <mac>
   remark dscp <name>
-* remark {local-precedence|vlan-id|cvlan-id|destination-mac|fr-de|qos-group|ip-precedence} <text>
+* remark fr-de <0-1>
+  remark ip-precedence <0-7>
+  remark local-precedence <name>
+  remark qos-group <1-99>
+* remark vlan-id <1-4094>
   statistic enable
 * traffic-policy <name>
   undo if-match dscp [<text>]
+  undo queue {af|ef|llq|wfq}
   undo remark {dscp|8021p|local-precedence}
 ```
 
@@ -2741,7 +2854,7 @@ An asterisk marks commands that are written into the configuration but do not ch
 * wpa ptk-update <text>
 ```
 
-## Sections that are only stored (70)
+## Sections that are only stored (71)
 
 ```text
   <text>
@@ -2750,25 +2863,25 @@ An asterisk marks commands that are written into the configuration but do not ch
 * ca id <name>
 * certificate-check none
 * common-name <text>
-* control-vlan <number>
+  control-vlan <number>
 * country <name>
 * default send-key-id
-* description <text>
+  description <text>
 * email <name>
 * encapsulation {vlan|ethernet}
 * enrollment self-signed
 * enrollment-url <text>
 * entity <name>
 * fingerprint <text>
-* flush send control-vlan <text>
+  flush send control-vlan <text>
 * fqdn <name>
-* guard-timer <number>
-* holdoff-timer <number>
+  guard-timer <number>
+  holdoff-timer <number>
 * ike-peer <name>
 * ip-address <ip>
 * key-id <text>
 * key-string <text>
-* load-balance instance <text>
+  load-balance instance <text>
 * locality <text>
 * mandatory-chap
 * mandatory-lcp
@@ -2779,41 +2892,42 @@ An asterisk marks commands that are written into the configuration but do not ch
 * peer <text>
   peer-public-key end
 * pfs <name>
-* port <interface> {master|slave}
-* port <interface> {uplink|downlink [<number>]}
+  port <interface> {master|slave}
+  port <interface> {uplink|downlink [<1-24>]}
 * proposal <name>
-* protected-instance <text>
-* protected-vlan reference-instance <text>
+  protected-instance <text>
+  protected-vlan reference-instance <text>
   public-key-code begin
   public-key-code end
 * pwsignal bgp
 * pwsignal ldp
-* raps-mel <number>
+  raps-mel <number>
 * receive-time <text>
 * receive-tolerance <text>
-* restore enable
-* revertive {enable|disable}
-* ring <number> enable
-* ring <number> node-mode {master|transit|edge|assistant-edge} [<text>]
+  restore enable
+  revertive {enable|disable}
+  ring <1-64> enable
+  ring <1-64> node-mode {master|transit|edge|assistant-edge} {primary-port <interface> secondary-port <interface> level <0-1>|common-port <interface> edge-port <interface>}
 * rsa local-key-pair <name>
 * sa duration <text>
 * security acl <number>
 * send-time <text>
 * shutdown
-* smart-link enable
-* smart-link group <number> uplink
+  smart-link enable
+  smart-link group <1-48> uplink
 * start l2tp <text>
 * state <text>
 * tcp-kind <number>
-* timer <text>
-* timer recover-time <number>
-* timer wtr <number>
+  timer hello-timer <1-10> fail-timer <3-30>
+  timer recover-time <0-600>
+  timer wtr <30-1200>
 * tnl-policy <name>
 * tunnel <text>
+  undo ring <1-64> [enable]
 * undo tunnel authentication
-* version {v1|v2}
+  version {v1|v2}
 * vsi-id <number>
-* wtr-timer <number>
+  wtr-timer <number>
 ```
 
 ## Port group (1)

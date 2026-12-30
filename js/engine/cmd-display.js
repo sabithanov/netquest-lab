@@ -1,5 +1,6 @@
 // The "display" commands.
 import { def } from './vrp.js';
+import { rates } from './qos.js';
 import { get, has, kids, list, configText, nodeLines, entryLines } from './config.js';
 import { str4, mask4, str6, strIp, net4, bcast4, rangesText, linkLocalOf } from './ip.js';
 import { linkType, pvidOf, trunkAllow, hybridSets, carries, stpOn, stpMode, instOf, forwarding, shortName, peer, rifOf } from './l2.js';
@@ -49,7 +50,7 @@ const nat = (a, b) => a.name.localeCompare(b.name, 'en', { numeric: true });
 const ifsOf = s => [...s.d.ifs.values()].sort((a, b) => nat(a, b));
 D('interface brief', s => {
   s.p('PHY: Physical'); s.p('*down: administratively down'); s.p('(l): loopback'); s.p('(s): spoofing'); s.p('(b): BFD down'); s.p('(e): ETHOAM down'); s.p('(dl): DLDP down'); s.p('(d): Dampening Suppressed'); s.p('InUti/OutUti: input utility/output utility'); s.p('Interface                   PHY   Protocol InUti OutUti   inErrors  outErrors');
-  const row = (n, r, u) => s.p(`${P(n, 28)}${P(phS(r), 6)}${P(protoOf(r), 9)}${L(u, 4)}${L(u, 7)}${L(0, 11)}${L(0, 11)}`);
+  const ut = (r, k) => { const l = r.kind === 'trunk' ? r.sel.map(m => m.port) : [r.port], v = l.reduce((x, p) => x + rates(s.net, p)[k], 0) / 1e4 / (r.speed || 1000); return v >= 1 || !v ? Math.round(v) + '%' : v.toFixed(2) + '%'; }, row = (n, r, u) => s.p(`${P(n, 28)}${P(phS(r), 6)}${P(protoOf(r), 9)}${L(u === '0%' ? ut(r, 'in') : u, 4)}${L(u === '0%' ? ut(r, 'out') : u, 7)}${L(0, 11)}${L(0, 11)}`);
   for (const r of ifsOf(s)) { if (r.inTrunk) continue; row(r.name, r, r.port || r.kind === 'trunk' ? '0%' : '--'); if (r.kind === 'trunk') for (const m of r.mem) row('  ' + m.name, m, '0%'); }
 });
 function ifDetail(s, r) {
@@ -60,7 +61,7 @@ function ifDetail(s, r) {
   else if (r.kind === 'tunnel') { const e = r.end; s.p('Encapsulation is TUNNEL, loopback not set'); s.p(`Tunnel source ${e ? str4(e.src) : 'NULL'}, destination ${get(r.node, 'destination') ? str4(get(r.node, 'destination').ip) : 'NULL'}`); s.p(`Tunnel protocol/transport ${(get(r.node, 'tunnel-protocol')?.v || 'none').toUpperCase()}/IP, key ${get(r.node, 'gre key')?.v ?? 'disabled'}`); }
   else if (!['loop', 'null', 'dialer', 'vt'].includes(r.kind)) s.p(`IP Sending Frames' Format is PKTFMT_ETHNT_2, Hardware address is ${r.mac}`);
   if (r.kind === 'trunk') { s.p(`Current BW : ${r.speed / 1000}G, Maximal BW : ${r.mem.length}G`); s.p(line(53)); s.p('PortName                      Status      Weight'); s.p(line(53)); for (const m of r.mem) s.p(`${P(m.name, 30)}${P(m.up ? 'UP' : 'DOWN', 12)}1`); s.p(line(53)); s.p(`The Number of Ports in Trunk : ${r.mem.length}`); s.p(`The Number of UP Ports in Trunk : ${r.sel.length}`); }
-  if (r.port && r.kind !== 'sub') { s.p(`Port Mode: ${r.port.media === 'sfp' ? 'COMMON FIBER' : 'COMMON COPPER'}`); s.p(`Speed : ${L(ph ? r.speed : 'AUTO', 4)},  Loopback: NONE`); s.p(`Duplex: ${ph ? 'FULL' : 'AUTO'},  Negotiation: ENABLE`); s.p('Mdi   : AUTO'); s.p('Last 300 seconds input rate 0 bits/sec, 0 packets/sec'); s.p('Last 300 seconds output rate 0 bits/sec, 0 packets/sec'); }
+  if (r.port && r.kind !== 'sub') { s.p(`Port Mode: ${r.port.media === 'sfp' ? 'COMMON FIBER' : 'COMMON COPPER'}`); s.p(`Speed : ${L(ph ? r.speed : 'AUTO', 4)},  Loopback: NONE`); s.p(`Duplex: ${ph ? 'FULL' : 'AUTO'},  Negotiation: ENABLE`); s.p('Mdi   : AUTO'); { const q = rates(s.net, r.port); s.p(`Last 300 seconds input rate ${q.in} bits/sec, ${Math.round(q.in / 8000)} packets/sec`); s.p(`Last 300 seconds output rate ${q.out} bits/sec, ${Math.round(q.out / 8000)} packets/sec`); } }
   if (r.port && r.kind !== 'sub') { const c = r.port.ct || { in: 0, out: 0, inb: 0, outb: 0 }; s.p(`Input:  ${c.in} packets, ${c.inb} bytes`); s.p(`  Unicast:       ${L(c.in, 20)},  Multicast:      ${L(0, 19)}`); s.p(`Output:  ${c.out} packets, ${c.outb} bytes`); s.p(`  Unicast:       ${L(c.out, 20)},  Multicast:      ${L(0, 19)}`); }
   s.p('    Input bandwidth utilization  :    0%'); s.p('    Output bandwidth utilization :    0%'); s.p('');
 }

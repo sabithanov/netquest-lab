@@ -59,15 +59,15 @@ The folder `labs` holds the training topology Final Laboratory from the open rep
 ## Commands
 
 <!-- commands -->
-2675 command forms are supported: 1503 work in the model, 1172 more are kept in the configuration but do not change the network, and the terminal says so.
+2789 command forms are supported: 1740 work in the model, 1049 more are kept in the configuration but do not change the network, and the terminal says so.
 
 | Section | Work | Only kept |
 | --- | --- | --- |
-| Display and test (in any view) | 312 | 0 |
-| User view &lt;...&gt; | 54 | 4 |
-| System view [...] | 287 | 272 |
-| Interface | 250 | 254 |
-| VLAN | 19 | 31 |
+| Display and test (in any view) | 344 | 0 |
+| User view &lt;...&gt; | 56 | 4 |
+| System view [...] | 343 | 244 |
+| Interface | 346 | 191 |
+| VLAN | 28 | 24 |
 | MSTP region | 7 | 0 |
 | OSPF and OSPFv3 | 45 | 36 |
 | IS-IS | 23 | 27 |
@@ -78,19 +78,19 @@ The folder `labs` holds the training topology Final Laboratory from the open rep
 | Multicast | 3 | 32 |
 | VXLAN: bridge domains and EVPN | 7 | 9 |
 | Policy-based routing | 3 | 2 |
-| QoS queues and maps | 1 | 5 |
+| QoS queues and maps | 5 | 1 |
 | RADIUS and HWTACACS templates | 14 | 24 |
 | Zones on AR routers | 8 | 5 |
 | Route policies | 24 | 23 |
 | ACLs for IPv4 and IPv6 | 9 | 0 |
-| Traffic policies (MQC) | 20 | 13 |
+| Traffic policies (MQC) | 35 | 14 |
 | DHCP pools | 17 | 21 |
 | Users and login lines | 29 | 30 |
 | IPsec and IKE | 34 | 26 |
 | BFD and NQA | 21 | 0 |
 | USG firewall | 50 | 54 |
 | Wi-Fi controller | 69 | 148 |
-| Sections that are only stored | 4 | 66 |
+| Sections that are only stored | 27 | 44 |
 | Port group | 1 | 0 |
 | Common configuration commands | 4 | 0 |
 <!-- /commands -->

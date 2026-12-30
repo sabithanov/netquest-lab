@@ -4,6 +4,8 @@ import { copy, put, child, has, get, kids, configText } from './config.js';
 import { buildIfs, spanningTree, peer, loops } from './l2.js';
 import { directRoutes, staticRoutes, select, ospf, isis, rip, nqaUp, bfdUp, ipLinkUp } from './routing.js';
 import { bgp, vpnPath } from './bgp.js';
+import { monitorLink, dynamicVlans, rings, loopGuard, nac } from './guard.js';
+import { load, hasLoad } from './qos.js';
 import { mcast } from './mcast.js';
 import { hrp } from './ha.js';
 import { vxlan } from './vxlan.js';
@@ -106,12 +108,13 @@ export class Net {
     if (!this.dirty && sig === this.runSig) return;
     this.runSig = sig; this.dirty = false; this.gen++; this.busy = true;
     for (let k = 0; k < 4; k++) {
-      this.converge(); if (!dhcpClients(this)) break; this.dirty = false;
+      this.converge(); const ch = dhcpClients(this); if (!nac(this) && !ch) break; this.dirty = false;
     }
-    mcast(this); this.busy = false; this.events(); this.emit('sync');
+    mcast(this); if (hasLoad(this) || this.qos?.flows.length) load(this); this.busy = false; this.events(); this.emit('sync');
   }
   converge() {
-    for (let k = 0; k < 5; k++) { buildIfs(this); if (!spanningTree(this)) break; }
+    for (const d of this.devices) { d.mon = null; if (d.ifs) d.blk = null; }
+    for (let k = 0; k < 60; k++) { buildIfs(this); if (monitorLink(this)) continue; dynamicVlans(this); rings(this); if (spanningTree(this)) continue; this.fcache.clear(); if (!loopGuard(this)) break; }
     this.fcache.clear();
     for (const d of this.devices) { d.fib = null; d.act = []; d.vrf = new Map(); d.tunnelStas = []; }
     pppLinks(this); this.nqaUp = (d, id) => nqaUp(this, d, id); this.bfdUp = (d, id) => bfdUp(this, d, id); this.ipLinkUp = (d, id) => ipLinkUp(this, d, id);
