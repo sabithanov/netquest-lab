@@ -3,5 +3,5 @@
   "private": true,
   "type": "module",
   "version": "1.0.0",
-  "scripts": { "test": "node --test --test-concurrency=4 \"tests/*.test.mjs\"", "start": "node tools/serve.mjs" }
+  "scripts": { "test": "node --test --test-concurrency=5 \"tests/*.test.mjs\"", "start": "node tools/serve.mjs" }
 }

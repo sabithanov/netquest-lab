@@ -1,4 +1,5 @@
 // Commands that do something at once: moving between views, save, reboot, ping, tracert, telnet, files, reset.
+import { remoteAaa } from './aaa.js';
 import { def, Vrp } from './vrp.js';
 import { put, del, get, has, kids, list, configText, copy } from './config.js';
 import { strIp, str4 } from './ip.js';
@@ -62,11 +63,11 @@ export const whyRu = r => r;
 function* doPing(s, a) {
   const d = s.d; s.net.sync(); let dst = a.ip ?? a.ip6, name = null;
   if (a.host !== undefined) { const r = resolve(s.net, d, a.host); if (r.why) { yield 400; s.err(`Error: Unknown host ${a.host}.`); return; } dst = r.ip; name = a.host; }
-  if (a.src !== undefined && !d.own.has(a.src)) { s.err('Error: The source address does not belong to this device.'); return; }
-  if (a.vpn) { s.note('ping -vpn-instance'); return; }
+  if (a.vpn && !d.cfg.s['vpn ' + a.vpn]) { s.err('The VPN instance does not exist.'); return; }
+  if (a.src !== undefined && !(a.vpn ? d.vown.get(a.vpn) : d.own)?.has(a.src)) { s.err('Error: The source address does not belong to this device.'); return; }
   const n = a.c ?? 5, size = a.s ?? 56, T = strIp(dst); s.p(name ? `  PING ${name} (${T}): ${size}  data bytes, press CTRL_C to break` : `  PING ${T}: ${size}  data bytes, press CTRL_C to break`); const tm = []; let last = null;
   for (let k = 1; k <= n; k++) {
-    s.net.sync(); const r = ping(s.net, d, dst, { src: a.src, ttl: a.h }); last = r; s.net.emit('packet', { from: d, r, kind: 'icmp' });
+    s.net.sync(); const r = ping(s.net, d, dst, { src: a.src, ttl: a.h, vpn: a.vpn, via: a.if ? d.ifs.get(a.if) : undefined, dscp: a.tos !== undefined ? a.tos >> 2 : undefined }); last = r; s.net.emit('packet', { from: d, r, kind: 'icmp' });
     if (r.ok) { const far = r.out?.hops?.length || 1, ms = r.dev.kind === 'cloud' && !r.dev.own.has(dst) ? 60 + (k * 13) % 40 : (k === 1 ? 20 : 0) + 10 * far + (k * 7) % 10; tm.push(ms); yield k === 1 ? 150 : 220; s.p(`    Reply from ${T}: bytes=${size} Sequence=${k} ttl=${r.ttl} time=${ms} ms`); } else { yield 700; s.p('    Request time out'); }
   }
   s.p(''); s.p(`  --- ${name || T} ping statistics ---`); s.p(`    ${n} packet(s) transmitted`); s.p(`    ${tm.length} packet(s) received`); s.p(`    ${((n - tm.length) / n * 100).toFixed(2)}% packet loss`); if (tm.length) s.p(`    round-trip min/avg/max = ${Math.min(...tm)}/${Math.round(tm.reduce((x, y) => x + y, 0) / tm.length)}/${Math.max(...tm)} ms`); s.p('');
@@ -74,11 +75,11 @@ function* doPing(s, a) {
 }
 const PO = '(-c <c:1-1000>|-s <s:20-9600>|-a <src:ip>|-t <t:0-65535>|-m <m:1-10000>|-i <if:if>|-h <h:1-255>|-n|-q|-f|-d|-r|-v|-vpn-instance <vpn:word>|-tos <tos:int>)*';
 def('any', `ping [ip] ${PO} <ip:ip>`, doPing); def('any', `ping [ip] ${PO} <host:word>`, (s, a) => (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(a.host) && /[a-z]/i.test(a.host) || s.cfg.e['ip host ' + a.host] ? doPing(s, a) : void s.err(`Error: Wrong parameter found: ${a.host}`)));
-def('any', 'ping ipv6 (-c <c:1-1000>|-s <s:20-9600>|-a <src:ip6>|-m <m:int>|-vpn-instance <vpn:word>)* <ip6:ip6> [-i <if:if>]', doPing); def('any', 'ping {lsp|vpls} <x:text>', (s, a, t) => s.out?.(`[NetQuest Lab] MPLS: "${t}" is not simulated.`, 'note'));
+def('any', 'ping ipv6 (-c <c:1-1000>|-s <s:20-9600>|-a <src:ip6>|-m <m:int>|-vpn-instance <vpn:word>)* <ip6:ip6> [-i <if:if>]', doPing);
 function* doTrace(s, a) {
   const d = s.d; s.net.sync(); let dst = a.ip ?? a.ip6; if (a.host !== undefined) { const r = resolve(s.net, d, a.host); if (r.why) { s.err(`Error: Unknown host ${a.host}.`); return; } dst = r.ip; } const T = strIp(dst);
   s.p(` traceroute to  ${T}(${T}), max hops: ${a.m ?? 30} ,packet length: 40,press CTRL_C to break `); s.p(''); let k = 0;
-  for (const h of trace(s.net, d, dst, a.m ?? 30, { src: a.src })) { k++; if (h.ip === null) { yield 900; s.p(` ${k}  *  *  * `); } else { yield 250; s.p(` ${k} ${strIp(h.ip)} ${10 * k + (k * 7) % 20} ms  ${10 * k + (k * 3) % 10} ms  ${10 * k + (k * 5) % 10} ms `); } }
+  for (const h of trace(s.net, d, dst, a.m ?? 30, { src: a.src, vpn: a.vpn })) { k++; if (h.ip === null) { yield 900; s.p(` ${k}  *  *  * `); } else { yield 250; s.p(` ${k} ${strIp(h.ip)} ${10 * k + (k * 7) % 20} ms  ${10 * k + (k * 3) % 10} ms  ${10 * k + (k * 5) % 10} ms `); } }
 }
 def('any', 'tracert (-a <src:ip>|-m <m:1-255>|-f <f:int>|-p <p:int>|-q <q:int>|-w <w:int>|-vpn-instance <vpn:word>|-name)* <ip:ip>', doTrace); def('any', 'tracert <host:word>', (s, a) => doTrace(s, a)); def('any', 'tracert ipv6 (-a <src:ip6>|-m <m:1-255>)* <ip6:ip6>', doTrace);
 
@@ -90,9 +91,10 @@ export function vtyCheck(net, d, svc) {                                         
   if (in_ !== 'all' && in_ !== svc) return { why: 'proto' }; if (!mode) return { why: 'noauth' }; if (svc === 'ssh' && mode !== 'aaa') return { why: 'noaaa' };
   return { mode, v };
 }
-export function login(d, svc, mode, u, p) {
+export function login(d, svc, mode, u, p, net) {
   const v = d.cfg.s['uivty 1'], lv0 = get(v, 'user privilege level')?.v ?? 0; if (mode === 'none') return { ok: true, lv: lv0 };
   if (mode === 'password') { const x = get(v, 'set authentication password'); return x && pwEq(x.v, p) ? { ok: true, lv: lv0 } : { ok: false }; }
+  if (net) { const r = remoteAaa(net, d, u, p); if (r) return r.ok ? { ok: true, lv: r.lv ?? 15, by: r.by } : { ok: false, by: r.by }; }
   const x = get(d.cfg.s['aaa 1'], 'local-user ' + u); if (!x || !pwEq(x.pass, p) || x.block || !(x.svc || []).includes(svc)) return { ok: false };
   if (svc === 'ssh') { const q = get(d.cfg, 'ssh user ' + u), df = get(d.cfg, 'ssh authentication-type default'); const t = q?.auth || (df ? (df.all ? 'all' : 'password') : null); if (!['password', 'all', 'password-rsa'].includes(t)) return { ok: false, why: 'sshuser' }; if (q?.svc && !['stelnet', 'all'].includes(q.svc)) return { ok: false, why: 'sshsvc' }; }
   return { ok: true, lv: x.lv ?? 0 };
@@ -110,7 +112,7 @@ export function* remote(s, net, d, dst, svc, o = {}) {
   if (c.mode === 'none') ok = { ok: true, ...login(r, svc, 'none') };
   for (let k = 0; !ok && k < 3; k++) {
     if (svc === 'telnet' && k === 0) { s.p(''); s.p('Login authentication'); s.p(''); s.p(''); } let u = user;
-    if (c.mode === 'aaa' && svc === 'telnet') u = yield* s.ask('Username:'); const p = yield* s.ask(svc === 'ssh' ? (vrp ? 'Enter password:' : `${u}@${T}'s password:`) : 'Password:', true); const x = login(r, svc, c.mode, u, p); if (x.ok) { ok = x; user = u; } else { yield 300; s.err(svc === 'ssh' && !vrp ? 'Permission denied, please try again.' : c.mode === 'aaa' ? 'Error: Local authentication is rejected' : 'Error: Failed to authenticate.'); }
+    if (c.mode === 'aaa' && svc === 'telnet') u = yield* s.ask('Username:'); const p = yield* s.ask(svc === 'ssh' ? (vrp ? 'Enter password:' : `${u}@${T}'s password:`) : 'Password:', true); const x = login(r, svc, c.mode, u, p, net); if (x.ok) { ok = x; user = u; } else { yield 300; s.err(svc === 'ssh' && !vrp ? 'Permission denied, please try again.' : c.mode === 'aaa' ? 'Error: Local authentication is rejected' : 'Error: Failed to authenticate.'); }
   }
   if (!ok) { s.p(vrp ? '  The connection was closed by the remote host' : `${user}@${T}: Permission denied.`); return null; }
   const v = new Vrp(net, r, { via: svc, from: t.src, user, level: ok.lv }); s.p('Info: The max number of VTY users is 5, and the number'); s.p('      of current VTY users on line is 1.'); s.p(`      The current login time is ${new Date().toISOString().slice(0, 19).replace('T', ' ')}.`); s.push?.(v); net.emit('login', { d: r, svc, from: d });

@@ -1,8 +1,9 @@
 // DHCP, PPP / PPPoE, VRRP, WLAN (AC + fit AP), DNS / HTTP / FTP between hosts.
+import { isTe, tePath } from './mpls.js';
 import { get, has, kids, list } from './config.js';
 import { same4, net4, bcast4, mask4, str4, parse4, parseMac, eui64, net6 } from './ip.js';
-import { flood, vlanifUp } from './l2.js';
-import { send, connect, lookup, natGlobals, tunnelEnds, isPublic } from './l3.js';
+import { flood, vlanifUp, ownMap } from './l2.js';
+import { send, connect, lookup, natGlobals, tunnelEnds, isPublic, autoTun } from './l3.js';
 
 // ------------------------------------------------------------------ DHCP
 const poolFor = (d, a) => kids(d.cfg, 'pool').find(p => { const n = get(p, 'network'); return n && same4(n.ip, a, n.l) && !has(p, 'lock'); });
@@ -158,22 +159,23 @@ export function l3Up(net) {
     if (!d.ifs) continue;
     const run = net.running(d);
     for (const r of d.ifs.values()) {
+      if (r.kind === 'vbdif') { const B = d.bd?.get(r.bd); r.up = run && r.admin && !!B && (B.subs.some(x => x.up && x.enc) || B.vteps.length > 0); }
       if (r.kind === 'vlanif') r.up = run && r.admin && d.vl.has(r.vlan) && vlanifUp(d, r.vlan);
       if (r.kind === 'tunnel') {
-        const e = tunnelEnds(d, r); let ok = run && r.admin && !!e && !!d.fib;
-        if (ok) { const t = lookup(d, e.dst); ok = !!t && t.pick.rif?.kind !== 'null' && t.pick.rif !== r; }
+        const te = isTe(r), e = te ? { src: undefined, dst: get(r.node, 'destination')?.ip, pr: 'mpls te' } : tunnelEnds(d, r); let ok = run && r.admin && !!e && !!d.fib; if (te && ok) ok = !!tePath(net, d, r);
+        if (ok && !te && !autoTun(r)) { const t = lookup(d, e.dst); ok = !!t && t.pick.rif?.kind !== 'null' && t.pick.rif !== r; }
         r.up = ok; r.end = e;
       }
-      r.vips = null;
+      r.vips = null; r.vip6 = null;
     }
   }
 }
 export function owners(net) {
   for (const d of net.devices) {
-    d.own = new Map(); if (!d.ifs || !net.running(d)) continue;
+    d.own = new Map(); d.vown = new Map(); if (!d.ifs || !net.running(d)) continue;
     for (const r of d.ifs.values()) {
       if (!r.up || r.l2) continue;
-      for (const x of r.ip) d.own.set(x.a, r); for (const x of r.ip6) if (!x.ll) d.own.set(x.a, r);
+      const own = ownMap(d, r.vpn); for (const x of r.ip) own.set(x.a, r); for (const x of r.ip6) if (!x.ll) own.set(x.a, r);
       r.natg = r.node ? natGlobals(d, r) : null;
     }
     d.rt.direct = [...d.ifs.values()].filter(r => r.up).flatMap(r => r.ip);
@@ -188,7 +190,7 @@ export function vrrp(net) {
   const G = [];
   for (const d of net.devices) if (d.cfg && d.ifs && net.running(d)) for (const r of d.ifs.values()) if (r.node) for (const g of list(r.node, 'vrrp vrid ')) {
     let pri = g.pri ?? 100; for (const t of g.track || []) if (trackDown(net, d, t)) pri = t.inc ? pri + t.inc : Math.max(1, pri - (t.red ?? 10));
-    const owner = r.ip.some(x => g.vips.includes(x.a)); G.push({ d, r, g, pri: owner ? 255 : pri, st: r.up && r.ip.length && g.vips.length ? 'Backup' : 'Initialize' });
+    const owner = r.ip.some(x => g.vips.includes(x.a)); if (g.hrp && d.hrp) pri = d.hrp.st === 'active' ? 254 : 1; G.push({ d, r, g, pri: owner ? 255 : pri, st: r.up && r.ip.length && g.vips.length ? 'Backup' : 'Initialize' });
   }
   for (const x of G) {
     if (x.st === 'Initialize') continue; let master = x;
@@ -197,7 +199,10 @@ export function vrrp(net) {
     x.master = master; if (master === x) x.now = 'Master';
   }
   for (const d of net.devices) d.vrrp = [];
-  for (const x of G) { if (x.now) x.st = 'Master'; x.d.vrrp.push(x); if (x.st === 'Master') { x.r.vips = new Set([...(x.r.vips || []), ...x.g.vips]); for (const v of x.g.vips) x.d.own.set(v, x.r); } }
+  const S = []; for (const d of net.devices) { d.vrrp6 = []; if (d.cfg && d.ifs && net.running(d)) for (const r of d.ifs.values()) if (r.node) for (const g of list(r.node, 'vrrp6 vrid ')) { let pri = g.pri ?? 100; for (const t of g.track || []) if (trackDown(net, d, t)) pri = Math.max(1, pri - (t.red ?? 10)); S.push({ d, r, g, pri, st: r.up && r.ip6.length && g.ll !== undefined ? 'Backup' : 'Initialize' }); } }
+  for (const x of S) { x.d.vrrp6.push(x); if (x.st === 'Initialize') continue; let m = x; for (const h of flood(net, x.r).recv) for (const y of S) if (y.r === h.rif && y.st !== 'Initialize' && y.g.vid === x.g.vid && y.d !== x.d && y.g.ll === x.g.ll && (y.pri > m.pri || (y.pri === m.pri && y.r.ip6[0].a > m.r.ip6[0].a))) m = y; if (m === x) x.now = true; }
+  for (const x of S) if (x.now) { x.st = 'Master'; x.r.vip6 = new Set([...(x.r.vip6 || []), x.g.ll, ...x.g.vips]); for (const v of x.g.vips) ownMap(x.d, x.r.vpn).set(v, x.r); }
+  for (const x of G) { if (x.now) x.st = 'Master'; x.d.vrrp.push(x); if (x.st === 'Master') { x.r.vips = new Set([...(x.r.vips || []), ...x.g.vips]); for (const v of x.g.vips) ownMap(x.d, x.r.vpn).set(v, x.r); } }
 }
 
 // ------------------------------------------------------------------ WLAN: the controller, its access points, the stations
@@ -255,7 +260,9 @@ export function ra(net) {
     if (!(d.kind === 'host' ? d.host.auto6 : has(r.node, 'ipv6 address auto global')) || !r.up) continue;
     d.rt.ra = null;
     for (const h of flood(net, r).recv) { const o = h.rif; if (!o.node || !o.up || !has(o.node, 'undo ipv6 nd ra halt')) continue; const g = o.ip6.find(x => !x.ll); if (g) { d.rt.ra = { a: net6(g.a, 64), gw: o.ip6.find(x => x.ll).a }; break; } }
-    r.ip6 = r.ip6.filter(x => !x.ra); if (d.rt.ra) r.ip6.push({ a: eui64(d.rt.ra.a, r.mac), l: 64, ra: true });
+    // DHCPv6: an address from the pool of a server on the same segment
+    if (d.kind === 'host') { let L = null; for (const h of flood(net, r).recv) { const o = h.rif, pn = o.node && o.up && get(o.node, 'dhcpv6 server')?.n, pool = pn && has(o.dev.cfg, 'dhcp enable') && o.dev.cfg.s['pool6 ' + pn], p = get(pool, 'address prefix')?.p; if (!p || !o.ip6.some(x => !x.ll && net6(x.a, p.l) === net6(p.a, p.l))) continue; const l6 = o.dev.rt.l6 ??= []; let e = l6.find(x => x.mac === r.mac && x.pool === pn); if (!e) { const ex = list(pool, 'excluded-address '), bad = a => o.dev.own.has(a) || l6.some(x => x.a === a) || ex.some(x => a >= x.a && a <= x.b); let a = net6(p.a, p.l) + 1n; while (bad(a)) a++; l6.push(e = { mac: r.mac, pool: pn, a }); } L = { a: e.a, l: p.l, dns: list(pool, 'dns-server ')[0]?.ip }; break; } d.rt.d6 = L; r.ip6 = r.ip6.filter(x => !x.d6); if (L) { r.ip6.push({ a: L.a, l: L.l, d6: true }); } }
+    r.ip6 = r.ip6.filter(x => !x.ra); if (d.rt.ra && !(d.kind === 'host' && d.rt.d6)) r.ip6.push({ a: eui64(d.rt.ra.a, r.mac), l: 64, ra: true });
   }
 }
 

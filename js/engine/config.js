@@ -21,17 +21,17 @@ export const drop = (n, kind, id) => { const key = kind + ' ' + id; if (!n.s[key
 // ---- printing: the order of the blocks and of the lines inside a block, as VRP prints them
 const ROOT = [
   'sysname', 'undo info', 'info-center', 'ipv6', 'vlan batch', 'dfs', 'stp', 'clock', 'cluster', 'ntdp', 'ndp', 'lldp', 'drop', 'undo telnet', 'telnet', 'dhcp', 'dialer-rule', 'diffserv',
-  'set', 'ftp', 'http', 'snmp', 'nqa', 'bfd', 'port-security', 'traffic-filter', 'traffic-policy', 'mac-address', 'router', 'firewall', 'nat address-group', 'nat',
+  'set', 'ftp', 'http', 'snmp', 'nqa', 'bfd', 'port-security', 'traffic-filter', 'mac-address', 'router', 'mpls lsr-id', 'firewall', 'nat address-group', 'nat',
 ];
 const BLOCK = [
-  'vlan', 'region', 'radius', 'hwtacacs', 'timerange', 'acl', 'classifier', 'behavior', 'tpolicy', 'dropprofile', 'ipsecprop', 'ikeprop', 'ikepeer', 'ipsecpol', 'pool', 'pool6', 'aaa',
-  'zoneblk', 'if:Vlanif', 'if:MEth', 'if:Eth-Trunk', 'if:Dialer', 'if:Virtual-Template', 'if:Ethernet', 'if:GE', 'if:GigabitEthernet', 'if:XGigabitEthernet', 'if:Serial', 'if:WLAN',
-  'if:NULL', 'if:LoopBack', 'if:Tunnel', 'zone', 'bfds', 'nqa', 'bgp', 'ospf', 'ospfv3', 'isis', 'rip', 'ripng', 'routepol', 'tail', 'secpolicy', 'natpolicy', 'uicon', 'uivty', 'wlan',
+  'dsdom', 'vlan', 'region', 'vpn', 'mpls', 'mplsldp', 'ldprem', 'tnlpolicy', 'radius', 'hwtacacs', 'timerange', 'acl6', 'acl', 'maptbl', 'qprof', 'classifier', 'behavior', 'tpolicy', 'dropprofile', 'ipsecprop', 'ikeprop', 'ikepeer', 'ipsecpol', 'pool', 'pool6', 'aaa',
+  'pbr', 'keychain', 'pki', 'l2tpg', 'slg', 'mlg', 'rrpp', 'erps', 'mcast', 'pim', 'bd', 'evpn', 'zoneblk', 'if:Vlanif', 'if:Vbdif', 'if:MEth', 'if:Eth-Trunk', 'if:Dialer', 'if:Virtual-Template', 'if:Ethernet', 'if:GE', 'if:GigabitEthernet', 'if:XGigabitEthernet', 'if:Serial', 'if:WLAN',
+  'if:Nve', 'if:NULL', 'if:LoopBack', 'if:Tunnel', 'zone', 'bfds', 'nqa', 'bgp', 'ospf', 'ospfv3', 'isis', 'rip', 'ripng', 'routepol', 'tail', 'secpolicy', 'natpolicy', 'uicon', 'uivty', 'wlan',
 ];
 // lines that VRP prints after the blocks (static routes, filters, SSH, NTP)
-const TAIL = ['ip ip-prefix', 'ip as-path-filter', 'ip community-filter', 'ip route-static', 'ipv6 route-static', 'undo ssh', 'stelnet', 'sftp', 'ssh', 'capwap', 'ntp-service'];
+const TAIL = ['traffic-policy', 'ip local', 'static-lsp', 'ip ip-prefix', 'ip as-path-filter', 'ip community-filter', 'ip route-static', 'ipv6 route-static', 'undo ssh', 'stelnet', 'sftp', 'ssh', 'capwap', 'ntp-service'];
 const LINE = {
-  if: ['description', 'undo portswitch', 'link-protocol', 'ppp', 'dot1q', 'qinq', 'vlan-type', 'ipv6 enable', 'ip address', 'ipv6 address', 'ipv6', 'arp', 'tunnel-protocol', 'source', 'destination', 'gre', 'keepalive',
+  if: ['description', 'undo portswitch', 'link-protocol', 'ppp', 'dot1q', 'qinq', 'vlan-type', 'ip binding', 'ipv6 enable', 'ip address', 'ipv6 address', 'ipv6', 'arp', 'tunnel-protocol', 'source', 'destination', 'gre', 'keepalive',
     'dialer', 'mode', 'port link-type', 'port default', 'port hybrid pvid', 'port hybrid', 'port trunk pvid', 'undo port trunk', 'port trunk', 'port', 'vrrp', 'stp', 'eth-trunk', 'lacp', 'max', 'least', 'load',
     'ospf', 'ospfv3', 'rip', 'isis', 'traffic', 'dhcp', 'nat', 'ipsec', 'pppoe', 'service-manage', 'undo shutdown', 'shutdown'],
   acl: [], bgp: ['router-id', 'peer', 'group'], ospf: ['silent', 'filter', 'default-route', 'import', 'asbr'],

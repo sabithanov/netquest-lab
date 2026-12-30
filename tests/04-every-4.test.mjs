@@ -1,2 +1,2 @@
 import { every } from './every.mjs';
-every(['S3700', 'AC6005']);
+every(['S3700']);

@@ -3,6 +3,8 @@ import { get, has, kids, list } from './config.js';
 import { SPEED } from './catalog.js';
 import { parse4, linkLocalOf, eui64, macAdd } from './ip.js';
 
+// the addresses a device owns: in the public table, or in the table of a VPN instance
+export const ownMap = (d, v) => (v ? (d.vown ??= new Map()).get(v) || d.vown.set(v, new Map()).get(v) : d.own);
 const ifNum = n => /(\d[\d/.:]*)$/.exec(n)?.[1] || '';
 export const shortName = n => n.replace('XGigabitEthernet', 'XGE').replace('GigabitEthernet', 'GE').replace(/^Ethernet/, 'Eth').replace('LoopBack', 'Loop').replace(/^Tunnel/, 'Tun');
 
@@ -19,6 +21,7 @@ export function buildIfs(net) {
     else if (d.kind !== 'hub') cliIfs(net, d);
   }
   for (const d of net.devices) if (d.cfg) trunks(d);
+  for (const d of net.devices) if (d.cfg) for (const r of d.ifs.values()) { const v = get(r.node, 'ip binding vpn-instance')?.v; r.vpn = v && d.cfg.s['vpn ' + v] ? v : null; }
   for (const d of net.devices) if (d.cfg) { d.vl = new Set([1, ...(get(d.cfg, 'vlan batch')?.l || [])]); superVlans(d); }
 }
 export function adminUp(p) {
@@ -40,7 +43,7 @@ function hostIfs(net, d) {
     for (const x of h.more || []) r.ip.push(x);
     r.ip6.push({ a: linkLocalOf(r.mac), l: 64, ll: true });
     if (h.ip6) r.ip6.push({ a: h.ip6, l: h.l6 || 64 });
-    if (h.auto6 && d.rt.ra) r.ip6.push({ a: eui64(d.rt.ra.a, r.mac), l: 64 });
+    if (h.auto6 && d.rt.d6) r.ip6.push({ a: d.rt.d6.a, l: d.rt.d6.l, d6: true }); else if (h.auto6 && d.rt.ra) r.ip6.push({ a: eui64(d.rt.ra.a, r.mac), l: 64, ra: true });
     d.ifs.set(p.name, r);
   });
 }
@@ -57,7 +60,7 @@ function addrs(d, r, n) {
     r.ip6.push({ a: ll ? ll.ip : linkLocalOf(r.mac), l: r.kind === 'loop' ? 128 : 64, ll: true });
     for (const x of list(n, 'ipv6 address ')) if (!x.ll && !x.auto) r.ip6.push({ a: x.eui ? eui64(x.ip, r.mac) : x.ip, l: x.l });
     if (!r.ip6.some(x => !x.ll) && !ll && !has(n, 'ipv6 address auto link-local') && !has(n, 'ipv6 address auto global')) r.ip6.length = 0;
-    if (has(n, 'ipv6 address auto global') && d.rt.ra) r.ip6.push({ a: eui64(d.rt.ra.a, r.mac), l: 64 });
+    if (has(n, 'ipv6 address auto global') && d.rt.ra) r.ip6.push({ a: eui64(d.rt.ra.a, r.mac), l: 64, ra: true });
   }
 }
 
@@ -76,7 +79,10 @@ function cliIfs(net, d) {
     if (d.ifs.has(n.id)) continue;
     const id = n.id, admin = !has(n, 'shutdown'), base = { dev: d, name: id, short: shortName(id), node: n, l2: false, admin, ip: [], ip6: [], up: run && admin, mac: d.mac };
     let r;
-    if (id.includes('.')) {
+    if (n.l2sub) { const e = get(n, 'encapsulation'), par = d.ifs.get(id.slice(0, id.indexOf('.'))) || { up: false }; r = { ...base, kind: 'l2sub', l2: true, parent: par, up: par.up && admin, port: par.port, enc: e || null, bd: get(n, 'bridge-domain')?.v }; }
+    else if (id.startsWith('Vbdif')) r = { ...base, kind: 'vbdif', bd: +ifNum(id), up: false, speed: 1000 };
+    else if (id.startsWith('Nve')) r = { ...base, kind: 'nve', l2: true, up: run && admin && !!get(n, 'source') };
+    else if (id.includes('.')) {
       const par = d.ifs.get(id.slice(0, id.indexOf('.'))) || { up: false, mac: d.mac };
       const q = get(n, 'qinq termination'), v = get(n, 'dot1q termination vid') || get(n, 'vlan-type dot1q');
       r = { ...base, kind: 'sub', parent: par, up: par.up && admin, mac: par.mac, port: par.port, vid: v ? v.v : null, qinq: q || null, needBc: has(n, 'dot1q termination vid') || !!q };
@@ -131,7 +137,7 @@ export function rifOf(port) {
   if (r.inTrunk) return r.inTrunk.sel.includes(r) ? r.inTrunk : null;
   return r;
 }
-export const outPort = r => (r.kind === 'trunk' ? r.sel[0]?.port : r.kind === 'sub' ? outPort(r.parent) : r.port);
+export const outPort = r => (r.kind === 'trunk' ? r.sel[0]?.port : r.kind === 'sub' || r.kind === 'l2sub' ? outPort(r.parent) : r.port);
 
 // ------------------------------------------------------------------ VLAN
 function superVlans(d) {
@@ -313,6 +319,7 @@ export function flood(net, src) {
     if (d.kind === 'ap') { apIn(d, port, tags, step); return; }
     const r = rifOf(port);
     if (!r) { no(d, 'member', port); return; }
+    if (d.bd) for (const s of d.ifs.values()) if (s.kind === 'l2sub' && s.parent === r && s.up && s.enc && s.bd !== undefined && (s.enc.t === 'default' || (s.enc.t === 'untag' ? !tags.length : tags[0] === s.enc.v))) { bridgeBd(d, s.bd, s.enc.t === 'dot1q' ? tags.slice(1) : tags, s, port, step); return; }
     if (r.l2) { const g = ingress(r, tags); if (g.why) no(d, g.why, port, g.v ?? tags[0]); else bridge(d, g.v, g.inner, r, port, step); return; }
     if (!tags.length) { recv.push({ rif: r, port, step }); return; }
     for (const s of d.ifs.values()) {
@@ -323,6 +330,13 @@ export function flood(net, src) {
       recv.push({ rif: s, port, step }); return;
     }
     no(d, 'nosub', port, tags[0]);
+  }
+  // a bridge domain: its layer-2 subinterfaces, its Vbdif, and the other ends of the VXLAN tunnels
+  function bridgeBd(d, id, inner, inSub, inPort, step, tun) {
+    const B = d.bd?.get(id); if (!B) { no(d, 'novlan', inPort, id); return; } const key = 'bd' + d.id + '|' + id + '|' + inner; if (seen.has(key)) return; seen.add(key);
+    const v = d.ifs.get('Vbdif' + id); if (v && v.up && v !== src && !inner.length) recv.push({ rif: v, port: inPort, step, v: id });
+    for (const s of B.subs) { if (s === inSub || !s.up || !s.enc) continue; const p = outPort(s); enter(peer(p), s.enc.t === 'dot1q' ? [s.enc.v, ...inner] : inner, { prev: step, dev: d, inP: inPort, outP: p, v: id, bd: true }); }
+    if (!tun) for (const q of B.vteps) bridgeBd(q.d, q.bd, inner, null, null, { prev: step, dev: d, inP: inPort, outP: null, v: id, bd: true, tun: q }, true);
   }
   function apIn(d, port, tags, step) {
     const v = tags[0] || 0, key = 'a' + d.id + '|' + tags; if (seen.has(key)) return; seen.add(key);
@@ -349,7 +363,8 @@ export function flood(net, src) {
   if (src.kind === 'vlanif') {
     const subs = [...d.superOf].filter(([, s]) => s === src.vlan).map(([x]) => x);
     for (const v of subs.length ? subs : [src.vlan]) bridge(d, v, [], null, null, null);
-  } else if (src.sta) {
+  } else if (src.kind === 'vbdif') bridgeBd(d, src.bd, [], null, null, null);
+  else if (src.sta) {
     const s = src.sta;
     if (s.mode === 'tunnel') bridge(s.ac, s.vlan, [], null, null, { prev: null, dev: s.ap, inP: src.port, outP: null, v: s.vlan, air: true });
     else {

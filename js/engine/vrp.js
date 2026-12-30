@@ -1,6 +1,7 @@
 // The VRP command line: views, abbreviations, "?" help, Tab, output filters, errors with the "^" mark.
 import { compile, match, nexts, paramHelp, closure } from './grammar.js';
 import { put, del, has, get, child, copy } from './config.js';
+import { hrpTag } from './ha.js';
 
 export const CMDS = [], BYVIEW = new Map();
 export const HELP = {};
@@ -48,21 +49,22 @@ export function set(views, pattern, o = {}) {
 export const flag = (views, line, o = {}) => set(views, line, { key: line, undo: `undo ${line}`, ...o });
 
 // commands VRP knows and this laboratory does not: say so instead of pretending
-const NOSIM = [['mpls', 'MPLS'], ['multicast', 'IP multicast'], ['pim', 'PIM multicast routing'], ['igmp', 'IGMP'], ['msdp', 'MSDP'], ['vsi', 'VPLS'], ['l2vpn', 'L2VPN'], ['segment-routing', 'Segment Routing'], ['bridge-domain', 'VXLAN'], ['nve', 'VXLAN'], ['evpn', 'EVPN'], ['evpn-overlay', 'EVPN'],
-  ['rrpp', 'RRPP'], ['erps', 'ERPS'], ['smart-link', 'Smart Link'], ['monitor-link', 'Monitor Link'], ['voice', 'voice services'], ['hwtacacs-server', 'HWTACACS'], ['radius-server', 'RADIUS'], ['dot1x', '802.1X'], ['mac-authen', 'MAC authentication'], ['qos', 'QoS queues'], ['stack', 'stacking'], ['css', 'CSS'],
-  ['hrp', 'hot standby of firewalls'], ['l2tp', 'L2TP'], ['l2tp-group', 'L2TP'], ['ssl', 'SSL'], ['pki', 'PKI'], ['nat64', 'NAT64'], ['ipv6-ipv4', 'IPv6 over IPv4'], ['debugging', 'debugging'], ['set', 'this parameter'], ['key-chain', 'key chains'], ['netconf', 'NETCONF'], ['snmp-agent', 'SNMP'], ['ip vpn-instance', 'VPN instances'], ['portal', 'portal authentication'], ['web-auth-server', 'web authentication'], ['controller', 'E1 / T1 controllers'], ['isdn', 'ISDN'], ['fr', 'Frame Relay'], ['x25', 'X.25'], ['cwmp', 'CWMP'], ['loopback-detect', 'loopback detection'], ['error-down', 'error-down recovery'], ['storm-control', 'storm control'], ['loopback', 'interface loopback tests'], ['uclp', 'this feature']];
+const NOSIM = [['vsi', 'VPLS'], ['l2vpn', 'L2VPN'], ['segment-routing', 'Segment Routing'],
+  ['voice', 'voice services'], 
+  ['l2tp', 'L2TP'], ['l2tp-group', 'L2TP'], ['ssl', 'SSL'], ['pki', 'PKI'], ['nat64', 'NAT64'], ['ipv6-ipv4', 'IPv6 over IPv4'], ['set', 'this parameter'], ['netconf', 'NETCONF'], ['portal', 'portal authentication'], ['web-auth-server', 'web authentication'], ['controller', 'E1 / T1 controllers'], ['isdn', 'ISDN'], ['fr', 'Frame Relay'], ['x25', 'X.25'], ['cwmp', 'CWMP'], ['loopback', 'interface loopback tests'], ['uclp', 'this feature']];
 
 const words = s => s.split(/\s+/).filter(Boolean);
 export const VIEWS = {
   user: { up: null, pr: () => '' }, sys: { up: 'user', pr: () => '' },
   if: { pr: v => v.name }, vlan: { pr: v => 'vlan' + v.name }, ospf: { pr: v => 'ospf-' + v.name }, area: { up: 'ospf', pr: v => `ospf-${v.par.name}-area-${v.name}` }, ospfv3: { pr: v => 'ospfv3-' + v.name }, area6: { up: 'ospfv3', pr: v => `ospfv3-${v.par.name}-area-${v.name}` },
-  isis: { pr: v => 'isis-' + v.name }, rip: { pr: v => 'rip-' + v.name }, ripng: { pr: v => 'ripng-' + v.name }, bgp: { pr: () => 'bgp' }, af4: { up: 'bgp', pr: () => 'bgp-af-ipv4' }, region: { pr: () => 'mst-region' },
+  isis: { pr: v => 'isis-' + v.name }, rip: { pr: v => 'rip-' + v.name }, ripng: { pr: v => 'ripng-' + v.name }, bgp: { pr: () => 'bgp' }, af4: { up: 'bgp', pr: v => ({ v6: 'bgp-af-ipv6', vpnv4: 'bgp-af-vpnv4', evpn: 'bgp-af-evpn', vrf: 'bgp-' + v.name })[v.fam] || 'bgp-af-ipv4' }, region: { pr: () => 'mst-region' },
   acl: { pr: v => 'acl-' + v.name }, aaa: { pr: () => 'aaa' }, scheme: { up: 'aaa', pr: v => 'aaa-' + v.name }, domain: { up: 'aaa', pr: v => 'aaa-domain-' + v.name }, uicon: { pr: () => 'ui-console0' }, uivty: { pr: v => 'ui-vty' + v.name }, pool: { pr: v => 'ip-pool-' + v.name },
   routepol: { pr: () => 'route-policy' }, timerange: { pr: () => '' }, classifier: { pr: v => 'classifier-' + v.name }, behavior: { pr: v => 'behavior-' + v.name }, tpolicy: { pr: v => 'trafficpolicy-' + v.name }, pg: { pr: v => 'port-group-' + v.name }, pgm: { pr: () => 'port-group' },
   ipsecprop: { pr: v => 'ipsec-proposal-' + v.name }, ikeprop: { pr: v => 'ike-proposal-' + v.name }, ikepeer: { pr: v => 'ike-peer-' + v.name }, ipsecpol: { pr: v => `ipsec-policy-${v.node.mode}-${v.name}` },
   zone: { pr: v => 'zone-' + v.name }, secpolicy: { pr: () => 'policy-security' }, secrule: { up: 'secpolicy', pr: v => 'policy-security-rule-' + v.name }, natpolicy: { pr: () => 'policy-nat' }, natrule: { up: 'natpolicy', pr: v => 'policy-nat-rule-' + v.name },
   izpolicy: { pr: v => 'policy-interzone-' + v.name }, izrule: { up: 'izpolicy', pr: v => `policy-interzone-${v.par.name}-${v.name}` }, natizone: { pr: v => 'nat-policy-interzone-' + v.name }, addrset: { pr: v => 'object-address-set-' + v.name }, natgroup: { pr: v => 'address-group-' + v.name },
   wlan: { pr: () => 'wlan-view' }, apgroup: { up: 'wlan', pr: v => 'wlan-ap-group-' + v.name }, apid: { up: 'wlan', pr: v => 'wlan-ap-' + v.name }, secprof: { up: 'wlan', pr: v => 'wlan-sec-prof-' + v.name }, ssidprof: { up: 'wlan', pr: v => 'wlan-ssid-prof-' + v.name }, vapprof: { up: 'wlan', pr: v => 'wlan-vap-prof-' + v.name }, regprof: { up: 'wlan', pr: v => 'wlan-regulate-domain-' + v.name },
+  vpn: { pr: v => 'vpn-instance-' + v.name }, vpnaf: { up: 'vpn', pr: v => `vpn-instance-${v.par.name}-af-ipv4` }, mpls: { pr: () => 'mpls' }, mplsldp: { pr: () => 'mpls-ldp' }, ldprem: { pr: v => 'mpls-ldp-remote-' + v.name }, tnlpolicy: { pr: v => 'tunnel-policy-' + v.name },
   bfd: { pr: () => 'bfd' }, bfds: { pr: v => 'bfd-session-' + v.name }, nqa: { pr: v => 'nqa-' + v.name }, dhcpgroup: { pr: v => 'dhcp-server-group-' + v.name },
 };
 
@@ -81,8 +83,8 @@ export class Vrp {
   dead() { return this.epoch !== this.d.epoch || !this.net.running(this.d); }
   get prompt() {
     if (!this.net.running(this.d)) return null; if (this.epoch !== this.d.epoch) this.reset(); if (!this.ready) return '';
-    const n = this.d.m.commit ? this.host : this.sysname(); if (this.view.k === 'user') return `<${n}>`;
-    const s = VIEWS[this.view.k].pr(this.view); return `[${this.d.m.commit ? (this.dirtyCand() ? '*' : '~') : ''}${n}${s ? '-' + s : ''}]`;
+    const n = this.d.m.commit ? this.host : this.sysname(), hp = hrpTag(this.d); if (this.view.k === 'user') return `${hp}<${n}>`;
+    const s = VIEWS[this.view.k].pr(this.view); return `${hp}[${this.d.m.commit ? (this.dirtyCand() ? '*' : '~') : ''}${n}${s ? '-' + s : ''}]`;
   }
   dirtyCand() { return !!this.cand && this.candCh; }
 
@@ -97,15 +99,15 @@ export class Vrp {
   up() { const v = this.view; if (v.k === 'sys') { this.view = { k: 'user' }; return; } this.view = v.par || { k: 'sys' }; }
 
   // ---- the commands that fit the current view (then those of the system view, as VRP does)
-  avail(k = this.view.k) {
-    const l = [...(BYVIEW.get(k) || []), ...(BYVIEW.get('any') || []), ...(k !== 'user' ? BYVIEW.get('cfg') || [] : [])];
+  avail(k = this.view.k, w0 = null) {
+    let l = [...(BYVIEW.get(k) || []), ...(BYVIEW.get('any') || []), ...(k !== 'user' ? BYVIEW.get('cfg') || [] : [])]; if (w0) l = l.filter(c => !c.w || c.w.a.some(x => x.startsWith(w0)));
     return l.filter(c => (!c.when || c.when(this)) && (!c.os || c.os.includes(this.d.m.os)));
   }
   find(w, k) {
     const hits = []; let at = -1, err = 'unr'; const rank = { unr: 0, many: 1, inc: 2, par: 3 };
     const w0 = w[0].toLowerCase(), w1 = w[1]?.toLowerCase();
-    for (const c of this.avail(k)) {
-      if (c.w && !c.w.a.some(x => x.startsWith(w0))) continue; if (c.w?.b && w1 !== undefined && !c.w.b.some(x => x.startsWith(w1))) { if (at < 1) at = 1; continue; }
+    for (const c of this.avail(k, w0)) {
+      if (c.w?.b && w1 !== undefined && !c.w.b.some(x => x.startsWith(w1))) { if (at < 1) at = 1; continue; }
       const r = match(c, w, this);
       for (const x of r.done) hits.push({ c, ...x });
       if (!r.done.length && (r.fail.at > at || (r.fail.at === at && rank[r.fail.err] > rank[err]))) { at = r.fail.at; err = r.fail.err; }
@@ -176,6 +178,7 @@ export class Vrp {
     if (n === undefined) { if (b && /^\d[\d/.:]*$/.test(b)) { n = b; used = 2; } else return null; }
     const d = this.d, k = d.kind, pre = (full, min = 1) => t.length >= min && full.startsWith(t), ok = name => ({ name, used }), int = /^\d+$/.test(n) ? +n : null;
     if (pre('vlanif') && int !== null) return ['switch', 'ac'].includes(k) || d.ports.some(p => p.l2) ? (int >= 1 && int <= 4094 ? ok('Vlanif' + int) : null) : null;
+    if (d.m.os === 'ce' && pre('vbdif', 2) && int !== null) return int >= 1 && int <= 16777215 ? ok('Vbdif' + int) : null; if (d.m.os === 'ce' && pre('nve') && int === 1) return ok('Nve1');
     if (pre('loopback', 2) && int !== null) return int <= 1023 ? ok('LoopBack' + int) : null;
     if (pre('null') && int === 0) return ok('NULL0');
     if (pre('eth-trunk', 4) && int !== null) return int <= 63 ? ok('Eth-Trunk' + int) : null;
@@ -187,7 +190,7 @@ export class Vrp {
     const [base, sub] = n.split('.');
     for (const [s, full] of types) if (s.startsWith(t)) for (const f of full === 'GigabitEthernet' ? [full, 'GE'] : [full]) {
       const p = d.ports.find(x => x.name === f + base); if (!p) continue;
-      if (sub === undefined) return ok(p.name); if (/^\d+$/.test(sub) && k !== 'switch' && k !== 'ac' && +sub >= 1 && +sub <= 4096) return ok(p.name + '.' + +sub);
+      if (sub === undefined) return ok(p.name); if (/^\d+$/.test(sub) && (k !== 'switch' || d.m.os === 'ce') && k !== 'ac' && +sub >= 1 && +sub <= 4096) return ok(p.name + '.' + +sub);
     }
     return null;
   }

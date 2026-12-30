@@ -90,7 +90,7 @@ node tools/serve.mjs
 Тесты:
 
 ```
-node --test --test-concurrency=4 "tests/*.test.mjs"
+node --test --test-concurrency=5 "tests/*.test.mjs"
 ```
 
 Список команд после изменения движка обновляет `node tools/docs.mjs`.

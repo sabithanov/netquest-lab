@@ -2,7 +2,11 @@
 import { MODELS, ALIAS, portsOf, cableFor, hasCli } from './catalog.js';
 import { copy, put, child, has, get, kids, configText } from './config.js';
 import { buildIfs, spanningTree, peer, loops } from './l2.js';
-import { directRoutes, staticRoutes, select, ospf, isis, rip, bgp, nqaUp, bfdUp } from './routing.js';
+import { directRoutes, staticRoutes, select, ospf, isis, rip, nqaUp, bfdUp } from './routing.js';
+import { bgp, vpnPath } from './bgp.js';
+import { mcast } from './mcast.js';
+import { hrp } from './ha.js';
+import { vxlan } from './vxlan.js';
 import { l3Up, owners, vrrp, pppLinks, pppoe, wlan, ra, dhcpClients } from './services.js';
 import { hash32, parse4, parseMac, macNum } from './ip.js';
 import { ping, connect, trace, send } from './l3.js';
@@ -53,7 +57,7 @@ export class Net {
   factory(d) {
     const c = { k: 'root', id: '', head: '', e: {}, s: {} }, m = d.m;
     put(c, 'sysname', 'sysname ' + m.sys, { v: m.sys, $def: true });
-    if (m.os === 'sw') { put(c, 'cluster enable', 'cluster enable'); put(c, 'ntdp enable', 'ntdp enable'); put(c, 'ndp enable', 'ndp enable'); put(c, 'drop illegal-mac alarm', 'drop illegal-mac alarm'); put(c, 'diffserv domain default', 'diffserv domain default'); }
+    if (m.os === 'sw') { put(c, 'cluster enable', 'cluster enable'); put(c, 'ntdp enable', 'ntdp enable'); put(c, 'ndp enable', 'ndp enable'); put(c, 'drop illegal-mac alarm', 'drop illegal-mac alarm'); child(c, 'dsdom', 'default', 'diffserv domain default'); }
     if (m.os === 'ar') put(c, 'drop illegal-mac alarm', 'drop illegal-mac alarm');
     const aaa = child(c, 'aaa', '1', 'aaa');
     for (const k of ['authentication-scheme default', 'authorization-scheme default', 'accounting-scheme default', 'domain default', 'domain default_admin']) put(aaa, k, k);
@@ -100,33 +104,35 @@ export class Net {
   sync() {
     const sig = this.devices.map(d => (this.running(d) ? 1 : 0)).join('');
     if (!this.dirty && sig === this.runSig) return;
-    this.runSig = sig; this.dirty = false; this.gen++;
+    this.runSig = sig; this.dirty = false; this.gen++; this.busy = true;
     for (let k = 0; k < 4; k++) {
       this.converge(); if (!dhcpClients(this)) break; this.dirty = false;
     }
-    this.events(); this.emit('sync');
+    mcast(this); this.busy = false; this.events(); this.emit('sync');
   }
   converge() {
     for (let k = 0; k < 5; k++) { buildIfs(this); if (!spanningTree(this)) break; }
     this.fcache.clear();
-    for (const d of this.devices) { d.fib = null; d.act = []; d.tunnelStas = []; }
+    for (const d of this.devices) { d.fib = null; d.act = []; d.vrf = new Map(); d.tunnelStas = []; }
     pppLinks(this); this.nqaUp = (d, id) => nqaUp(this, d, id); this.bfdUp = (d, id) => bfdUp(this, d, id);
-    let prev = '', wl = '';
+    let prev = '', wl = '', vx = '';
     for (let k = 0; k < 12; k++) {
-      l3Up(this); pppoe(this); owners(this); vrrp(this);
+      const v2 = vxlan(this); if (v2 !== vx) { vx = v2; this.fcache.clear(); }
+      l3Up(this); pppoe(this); owners(this); const hs = hrp(this); vrrp(this);
       const ws = this.devices.map(d => (d.assoc ? d.assoc.ap.id + d.assoc.vlan + d.assoc.mode : d.state || '')).join();
       if (k) { wlan(this); const w2 = this.devices.map(d => (d.assoc ? d.assoc.ap.id + d.assoc.vlan + d.assoc.mode : d.state || '')).join(); if (w2 !== wl) { wl = w2; this.fcache.clear(); l3Up(this); owners(this); vrrp(this); } } void ws;
       ra(this);
-      const P = [ospf(this), ospf(this, 6), isis(this), rip(this), rip(this, 6)], extra = new Map();
+      const P = [ospf(this), ospf(this, 6), isis(this), isis(this, 6), rip(this), rip(this, 6)], extra = new Map();
       for (const l of P) for (const p of l) (extra.get(p.d) || extra.set(p.d, []).get(p.d)).push(...p.routes);
       const live = this.devices.filter(d => d.ifs && this.running(d) && d.kind !== 'hub'), base = new Map();
       for (const d of live) { base.set(d, [...directRoutes(d), ...staticRoutes(this, d), ...(extra.get(d) || [])]); if (!d.fib || !d.bgpKeep) select(d, base.get(d).map(r => ({ ...r }))); }
-      for (const b of bgp(this)) select(b.d, [...base.get(b.d), ...b.routes].map(r => ({ ...r })));
-      const sig = live.map(d => d.act.map(r => `${r.d}/${r.l}${r.proto}${r.cost}${r.nh?.map(n => (n.ip ?? '') + '' + n.rif?.name)}`).sort().join() + [...d.ifs.values()].map(r => (r.up ? 1 : 0)).join('') + (d.vrrp || []).map(v => v.st).join()).join('|') + wl;
+      const more = new Map(); for (const b of bgp(this)) (more.get(b.d) || more.set(b.d, []).get(b.d)).push(...b.routes); for (const [d, l] of more) select(d, [...base.get(d), ...l].map(r => ({ ...r }))); this.lspc = new Map();
+      const sig = live.map(d => [d.act, ...[...d.vrf.values()].map(x => x.act)].flat().map(r => `${r.d}/${r.l}${r.proto}${r.cost}${r.nh?.map(n => (n.ip ?? '') + '' + n.rif?.name)}`).sort().join() + [...d.ifs.values()].map(r => (r.up ? 1 : 0)).join('') + (d.vrrp || []).map(v => v.st).join()).join('|') + wl + vx + hs;
       if (sig === prev && k > 1) break; prev = sig;
     }
   }
   hostIps() { const s = new Set(); for (const d of this.devices) if ((d.kind === 'host' || d.kind === 'cloud') && this.running(d) && !d.host.dhcp && d.host.ip) s.add(d.host.ip); return s; }
+  vpnPath(d, rt) { return vpnPath(this, d, rt); }
   owner(ip) { for (const d of this.devices) if (d.own?.has(ip)) return d; return null; }
 
   // ---------------------------------------------------------------- console messages of a device
