@@ -10,6 +10,7 @@ import './cmd-dc.js';
 import './cmd-rest.js';
 import './cmd-guard.js';
 import './cmd-qos.js';
+import './cmd-route.js';
 export { joinGroup, stream, received, isGroup } from './mcast.js';
 export { newRadius } from './aaa.js';
 export { logLine, stamp, hms, ntpState } from './cmd-display.js';

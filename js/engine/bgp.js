@@ -2,7 +2,7 @@
 import { get, has, kids, list } from './config.js';
 import { V4, V6, same4 } from './ip.js';
 import { lookup, connect } from './l3.js';
-import { policy, filterOut, imports, routerId, actOf, rkey, uniqNh } from './routing.js';
+import { policy, filterOut, imports, routerId, actOf, rkey, uniqNh, chainOf } from './routing.js';
 import { tunnelTo } from './mpls.js';
 
 const num = (a, b) => (a < b ? -1 : a > b ? 1 : 0), is6 = a => typeof a === 'bigint';
@@ -20,6 +20,13 @@ export const rdOf = (d, v) => get(vpnAf(d, v), 'route-distinguisher')?.v ?? get(
 export const rtsOf = (d, v, k) => [...list(vpnAf(d, v), 'vpn-target '), ...list(d.cfg.s['vpn ' + v], 'vpn-target ')].filter(x => x[k]).map(x => x.rt);
 export const enabled = (b, p, f) => (f === 'v4' ? p.enable !== false && (!is6(p.ip) || p.enable) && !(has(b.node, 'undo default ipv4-unicast') && !p.enable) : p.enable === true);
 
+// route dampening: a route that comes and goes gets a penalty, above the limit it is not used until the penalty has faded
+const dkey = (b, peer, r) => `${b.vpn || ''}|${peer}|${r.d}/${r.l}`;
+export function dampSet(af) { const w = (get(af, 'dampening')?.x || '').split(' ').filter(x => /^\d+$/.test(x)).map(Number); return { half: (w[0] ?? 15) * 60, reuse: w[1] ?? 750, sup: w[2] ?? 2000, top: w[3] ?? 16000 }; }
+export function dampen(net) {                                                      // after every convergence; true = something is allowed or forbidden now
+  let ch = false; const now = net.now(); for (const d of net.devices) for (const b of d.cfg && d.bgp ? [d.bgp, ...d.bgpv.values()] : []) { if (!has(b.af, 'dampening')) { if (d.rt.damp) { delete d.rt.damp; ch = true; } continue; } const S = d.rt.damp ??= {}, P = dampSet(b.af), here = new Set(); for (const l of b.all.values()) for (const r of l) if (!r.local && !r.ibgp && r.peer !== undefined) here.add(dkey(b, r.peer, r)); for (const k of here) S[k] ??= { pen: 0, t: now, up: true, n: 0 };
+    for (const [k, x] of Object.entries(S)) { x.pen *= 2 ** (-(now - x.t) / P.half); x.t = now; const up = here.has(k); if (x.up && !up) { x.pen = Math.min(P.top, x.pen + 1000); x.n++; } x.up = up; const s = x.sup ? x.pen >= P.reuse : x.pen >= P.sup; if (s !== !!x.sup) { x.sup = s; ch = true; } if (!x.up && x.pen < P.reuse / 2) delete S[k]; } } return ch;
+}
 export function bgp(net) {
   const pubs = [], all = [];
   for (const d of net.devices) {
@@ -28,7 +35,7 @@ export function bgp(net) {
     const mk = (main, af, vpn) => {
       const b = { d, node: main, root: n, af, as, vpn, rid: get(n, 'router-id')?.ip || routerId(d), sess: new Map(), best: new Map(), all: new Map(), loc: new Map(), cid: get(n, 'confederation id')?.v ?? null, cpe: new Set(get(n, 'confederation peer-as')?.l || []) };
       b.peers = bgpPeers(main, af); b.six = { best: new Map(), all: new Map(), loc: new Map(), af: n.s['af6 1'], peers: vpn ? new Map() : bgpPeers(n, n.s['af6 1'] || { e: {}, s: {} }) }; b.vp = vpn ? new Map() : bgpPeers(n, n.s['afvpn4 1'] || { e: {}, s: {} }); b.vt = new Map(); b.vloc = new Map(); b.vall = new Map();
-      for (const m of [b.peers, b.six.peers, b.vp]) for (const p of m.values()) if (p.as === 'self') p.as = as; all.push(b); return b;
+      for (const m of [b.peers, b.six.peers, b.vp]) for (const p of m.values()) { if (p.as === 'self') p.as = as; if (p.kc) p.pw = JSON.stringify(chainOf(d, p.kc)); } all.push(b); return b;
     };
     d.bgp = mk(n, n.s['af4 1'], null); pubs.push(d.bgp); for (const x of kids(n, 'af4vpn')) if (d.cfg.s['vpn ' + x.id]) d.bgpv.set(x.id, mk(x, x, x.id));
   }
@@ -37,7 +44,7 @@ export function bgp(net) {
   const srcOf = (b, p) => { if (!p.ci) return undefined; const r = b.d.ifs.get(p.ci); return r?.up ? (is6(p.ip) ? r.ip6.find(x => !x.ll)?.a : r.ip[0]?.a) : null; };
   for (const b of all) for (const p of b.peers.values()) {
     const s = { p, st: 'Idle', q: null }; b.sess.set(p.ip, s);
-    if (p.as === undefined) { s.why = 'as'; continue; } if (p.ignore) { s.why = 'ignore'; s.st = 'Idle(Admin)'; continue; }
+    if (p.as === undefined) { s.why = 'as'; continue; } if (p.ignore || has(b.root, 'shutdown')) { s.why = 'ignore'; s.st = 'Idle(Admin)'; continue; }
     const src = srcOf(b, p); if (src === null) { s.why = 'ci'; continue; }
     const rt = lookup(b.d, p.ip, undefined, b.vpn), ext = kin(b, p) !== 'i'; if (!rt || rt.l === 0 && ext) { s.why = 'noroute'; continue; }
     if (ext && !p.hop && rt.proto !== 'direct') { s.why = 'ebgp-hop'; continue; }
@@ -47,7 +54,7 @@ export function bgp(net) {
     if (seenAs(o, b, q) !== p.as) { s.st = 'Active'; s.why = 'as-mismatch'; continue; }
     if (!q || q.as !== seenAs(b, o, p)) { s.st = 'Active'; s.why = 'not-configured'; continue; }
     const os = srcOf(o, q); if (os === null || (os !== undefined && os !== p.ip)) { s.st = 'Active'; s.why = 'source'; continue; }
-    if (q.ignore) { s.st = 'Active'; s.why = 'ignore'; continue; }
+    if (q.ignore || has(o.root, 'shutdown')) { s.st = 'Active'; s.why = 'ignore'; continue; } if (p.mode && p.mode === q.mode) { s.st = 'Active'; s.why = 'mode'; continue; }
     if (kin(o, q) !== 'i' && !q.hop && lookup(o.d, t.src, undefined, o.vpn)?.proto !== 'direct') { s.st = 'Active'; s.why = 'ebgp-hop'; continue; }
     if ((p.pw ?? null) !== (q.pw ?? null)) { s.st = 'Connect'; s.why = 'password'; continue; }
     if (o.rid === b.rid && o.d !== b.d) { s.st = 'Idle'; s.why = 'rid'; continue; }
@@ -57,14 +64,15 @@ export function bgp(net) {
 
   // ---- what is common to every family
   const igp = (b, a) => { const r = lookup(b.d, a, undefined, b.vpn); return r && !(r.proto === 'bgp' && r.pick?.ip === a) ? r : null; };
+  const medOf = (af, x) => (x.med ?? (has(af, 'bestroute med-none-as-maximum') ? 4294967295 : 0)) + (has(af, 'bestroute med-plus-igp') ? x.igp || 0 : 0);
   const cmp = (b, af, x, y) => (y.pv || 0) - (x.pv || 0) || y.lp - x.lp || (y.local ? 1 : 0) - (x.local ? 1 : 0) || (has(af, 'bestroute as-path-ignore') ? 0 : x.path.length - y.path.length) || 'ie?'.indexOf(x.origin) - 'ie?'.indexOf(y.origin)
-    || ((x.path[0] === y.path[0] || has(af, 'compare-different-as-med')) ? (x.med || 0) - (y.med || 0) : 0) || (x.ibgp ? 1 : 0) - (y.ibgp ? 1 : 0) || (x.igp || 0) - (y.igp || 0) || x.cl.length - y.cl.length || (x.orid || 0) - (y.orid || 0) || num(x.peer ?? 0, y.peer ?? 0);
+    || ((x.path[0] === y.path[0] || has(af, 'compare-different-as-med')) ? medOf(af, x) - medOf(af, y) : 0) || (x.ibgp ? 1 : 0) - (y.ibgp ? 1 : 0) || (has(af, 'bestroute igp-metric-ignore') ? 0 : (x.igp || 0) - (y.igp || 0)) || x.cl.length - y.cl.length || (x.orid || 0) - (y.orid || 0) || num(x.peer ?? 0, y.peer ?? 0);
   const v6of = (d, a) => { if (is6(a)) return a; const r = d.own.get(a); return r?.ip6.find(x => !x.ll)?.a ?? [...d.ifs.values()].flatMap(q => (q.up ? q.ip6 : [])).find(x => !x.ll)?.a; };
   // what b tells the peer of session s; pf = the peers with the settings of this family
   function exportTo(b, s, r, f, af, pf, qf) {
     const p = pf.get(s.p.ip), q = qf.get(s.local); if (!p || !q || !enabled(b, p, f) || !enabled(s.q, q, f)) return null;
     const k = kin(b, s.p); if (r.from === s.q && !r.local) return null;
-    if (k === 'i' && r.ibgp && !r.local && !r.vpnimp) { if (!p.rr && !r.rc) return null; }
+    if (k === 'i' && r.ibgp && !r.local && !r.vpnimp) { if (!p.rr && !r.rc) return null; if (p.rr && r.rc && (has(af, 'undo reflect between-clients') || has(b.root, 'undo reflect between-clients'))) return null; } if (has(af, 'active-route-advertise') && !r.local && !r.vpnimp && f !== 'vpnv4' && !actOf(b.d, b.vpn).some(q => q.d === r.d && q.l === r.l && q.proto === 'bgp')) return null;
     if (r.comm.includes('no-advertise') || (k === 'e' && r.comm.includes('no-export')) || (k !== 'i' && r.comm.includes('no-export-subconfed')) || r.sup) return null;
     const self = f === 'v6' ? v6of(b.d, s.local) : s.local; let o = { ...r, comm: [...r.comm], cl: [...r.cl], cp: [...(r.cp || [])] };
     if (k !== 'e') {
@@ -86,11 +94,11 @@ export function bgp(net) {
     let o = { ...r, best: false, sup: false, valid: false, local: false, vpnimp: false, how: null, ibgp: k === 'i', from: s.q, peer: s.p.ip, rc: !!me.rr, pv: me.pv ?? 0, lp: k === 'e' ? get(af, 'default local-preference')?.v ?? 100 : r.lp ?? 100, orid: k === 'i' && r.cl.length ? r.orid : s.q.rid, setmed: false };
     for (const x of Object.values(me.imp || {})) { if (x.rp) { o = policy(b.d, x.rp, { ...o, cost: o.med }); if (!o) return null; } else if (!filterOut(b.d, x, o)) return null; }
     if (get(af, 'filter-policy import') && !filterOut(b.d, get(af, 'filter-policy import'), o)) return null;
-    return o;
+    if (k === 'e' && has(af, 'dampening')) o.damp = !!b.d.rt.damp?.[dkey(b, s.p.ip, r)]?.sup; return o;
   }
   const local = (b, af, v, T) => {                                                // network and import-route
     const act = actOf(b.d, b.vpn).filter(r => is6(r.d) === (v === 6) && r.proto !== 'bgp'); T.loc = new Map();
-    const mk = (r, x) => ({ d: r.d, l: r.l, path: [], origin: 'i', lp: get(af, 'default local-preference')?.v ?? 100, med: r.cost || 0, comm: [], pv: 0, local: true, nha: 0, orid: b.rid, cl: [], cp: [], osp: r.proto?.startsWith('ospf') || undefined, ...x });
+    const mk = (r, x) => ({ d: r.d, l: r.l, path: [], origin: 'i', lp: get(af, 'default local-preference')?.v ?? 100, med: r.cost || 0, comm: [], pv: 0, local: true, nha: 0, orid: b.rid, cl: [], cp: [], osp: r.proto?.startsWith('ospf') ? 'D' + (get(b.d.cfg.s['ospf ' + r.pid], 'domain-id')?.x?.split(' ')[0] ?? '0.0.0.0') : undefined, ...x });
     for (const w of list(af, 'network ')) { const r = act.find(x => x.d === w.d && x.l === w.l); if (r) { const o = w.rp ? policy(b.d, w.rp, mk(r, {})) : mk(r, {}); if (o) T.loc.set(rkey(r), { ...o, how: 'network' }); } }
     for (const x of imports(b.d, af || b.node, v, 'bgp', 0, b.vpn)) if (!T.loc.has(rkey(x)) && (x.l > 0 || has(af, 'default-route imported'))) T.loc.set(rkey(x), mk({ ...x, cost: x.cost ?? get(af, 'default med')?.v ?? x.ocost }, { origin: '?', lp: x.lp ?? 100, comm: x.comm || [], how: 'import' }));
   };
@@ -106,7 +114,7 @@ export function bgp(net) {
     for (const r of T.loc.values()) add({ ...r, valid: true });
     for (const s of b.sess.values()) {
       if (s.st !== 'Established') continue; const back = s.q.sess.get(s.local), Q = side(s.q), qaf = v === 6 ? s.q.six.af : s.q.af; if (v === 6 && (!af || !qaf)) continue;
-      const take = e => { const o = e && importFrom(b, s, e, f, af, pf); if (!o) return; const g = o.nha !== undefined ? igp(b, o.nha) : null, own = b.vpn ? b.d.vown.get(b.vpn) : b.d.own; o.valid = !!g && !own?.has(o.nha); o.igp = g?.cost ?? 0; add(o); };
+      const take = e => { const o = e && importFrom(b, s, e, f, af, pf); if (!o) return; const g = o.nha !== undefined ? igp(b, o.nha) : null, own = b.vpn ? b.d.vown.get(b.vpn) : b.d.own; o.valid = !!g && !own?.has(o.nha) && !o.damp; o.igp = g?.cost ?? 0; add(o); };
       for (const r of Q.best.values()) take(exportTo(s.q, back, r, f, qaf, Q.peers, pf));
       const bp = Q.peers.get(s.local); if (bp?.dfl && enabled(s.q, bp, f)) take({ d: v === 6 ? 0n : 0, l: 0, path: kin(b, s.p) === 'i' ? [] : [seenAs(s.q, b, bp)], cp: [], origin: 'i', lp: 100, med: 0, comm: [], cl: [], orid: s.q.rid, nha: v === 6 ? v6of(s.q.d, s.p.ip) : s.p.ip });
     }
@@ -146,14 +154,15 @@ export function bgp(net) {
     b.routes = [];
     for (const v of b.vpn || !b.six.af ? [4] : [4, 6]) {
       const T = v === 6 ? b.six : b, af = v === 6 ? b.six.af : b.af, pf = get(af, 'preference'), mx = get(af, 'maximum load-balancing')?.v ?? 1, vpnn = b.vpn || undefined;
-      for (const [x, r] of T.best) {
+      const lim = /^(\d+)/.exec(get(af, 'routing-table limit')?.x || ''), rpP = get(af, 'preference route-policy'), eib = get(af, 'load-balancing eibgp')?.x, any = has(af, 'load-balancing as-path-ignore'); let left = lim && !/simply-alert/.test(get(af, 'routing-table limit').x) ? +lim[1] : Infinity; for (const [x, r] of T.best) {
+        if (!r.local && left-- <= 0) continue;
         if (r.local) { if (r.agg) b.routes.push({ d: r.d, l: r.l, proto: 'bgp', pref: pf?.l ?? 255, cost: 0, nh: [{ ip: null, rif: b.d.ifs.get('NULL0') }], ebgp: false, path: [], vpn: vpnn }); continue; }
-        const base = { d: r.d, l: r.l, proto: 'bgp', pref: r.pref ?? (r.ibgp ? pf?.i ?? 255 : pf?.e ?? 255), cost: r.med || 0, ebgp: !r.ibgp, relay: !!r.ibgp, path: r.path, nha: r.nha, vpn: vpnn, osp: r.osp, comm: r.comm, lp: r.lp, orig: r.origin };
+        const base = { d: r.d, l: r.l, proto: 'bgp', pref: r.pref ?? (rpP ? policy(b.d, rpP.x, r)?.pref : undefined) ?? (r.ibgp ? pf?.i ?? 255 : pf?.e ?? 255), cost: r.med || 0, ebgp: !r.ibgp, relay: !!r.ibgp, path: r.path, nha: r.nha, vpn: vpnn, osp: r.osp, comm: r.comm, lp: r.lp, orig: r.origin };
         if (r.vpnimp) {
           if (r.orig === undefined && !r.nha) { const o = actOf(b.d, r.src.vpn).find(q => q.d === r.d && q.l === r.l); if (o) b.routes.push({ ...base, nh: o.nh, nha: undefined, leak: r.src.vpn }); continue; }
           const g = lookup(b.d, r.nha); if (g) b.routes.push({ ...base, nh: [{ ip: r.nha, rif: g.pick.rif, lsp: r.nha, key: r.rd + '|' + x }] }); continue;
         }
-        const eq = mx > 1 ? T.all.get(x).filter(o => o.valid && !o.local && o.lp === r.lp && o.path.length === r.path.length && !!o.ibgp === !!r.ibgp && o.origin === r.origin && (o.med || 0) === (r.med || 0) && (o.igp || 0) === (r.igp || 0)).slice(0, mx) : [r], nh = [];
+        const eq = Math.max(mx, eib ?? 1) > 1 ? T.all.get(x).filter(o => o.valid && !o.local && o.lp === r.lp && (any || o.path.length === r.path.length) && (eib || !!o.ibgp === !!r.ibgp) && o.origin === r.origin && (o.med || 0) === (r.med || 0) && (o.igp || 0) === (r.igp || 0)).slice(0, Math.max(mx, eib ?? 1)) : [r], nh = [];
         for (const o of eq) { const g = igp(b, o.nha); if (g) for (const h of g.nh) nh.push({ ip: g.proto === 'direct' ? o.nha : h.ip ?? o.nha, rif: h.rif }); }
         if (nh.length) b.routes.push({ ...base, nh: uniqNh(nh) });
       }

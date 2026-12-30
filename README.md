@@ -59,20 +59,20 @@ The folder `labs` holds the training topology Final Laboratory from the open rep
 ## Commands
 
 <!-- commands -->
-2789 command forms are supported: 1740 work in the model, 1049 more are kept in the configuration but do not change the network, and the terminal says so.
+2812 command forms are supported: 1833 work in the model, 979 more are kept in the configuration but do not change the network, and the terminal says so.
 
 | Section | Work | Only kept |
 | --- | --- | --- |
-| Display and test (in any view) | 344 | 0 |
-| User view &lt;...&gt; | 56 | 4 |
-| System view [...] | 343 | 244 |
-| Interface | 346 | 191 |
+| Display and test (in any view) | 348 | 0 |
+| User view &lt;...&gt; | 57 | 4 |
+| System view [...] | 345 | 242 |
+| Interface | 355 | 183 |
 | VLAN | 28 | 24 |
 | MSTP region | 7 | 0 |
-| OSPF and OSPFv3 | 45 | 36 |
-| IS-IS | 23 | 27 |
-| RIP and RIPng | 22 | 6 |
-| BGP and its address families | 143 | 54 |
+| OSPF and OSPFv3 | 65 | 20 |
+| IS-IS | 42 | 15 |
+| RIP and RIPng | 25 | 4 |
+| BGP and its address families | 163 | 42 |
 | VPN instances and tunnel policies | 15 | 7 |
 | MPLS and LDP | 8 | 23 |
 | Multicast | 3 | 32 |
@@ -81,7 +81,7 @@ The folder `labs` holds the training topology Final Laboratory from the open rep
 | QoS queues and maps | 5 | 1 |
 | RADIUS and HWTACACS templates | 14 | 24 |
 | Zones on AR routers | 8 | 5 |
-| Route policies | 24 | 23 |
+| Route policies | 34 | 13 |
 | ACLs for IPv4 and IPv6 | 9 | 0 |
 | Traffic policies (MQC) | 35 | 14 |
 | DHCP pools | 17 | 21 |
@@ -90,7 +90,7 @@ The folder `labs` holds the training topology Final Laboratory from the open rep
 | BFD and NQA | 21 | 0 |
 | USG firewall | 50 | 54 |
 | Wi-Fi controller | 69 | 148 |
-| Sections that are only stored | 27 | 44 |
+| Sections that are only stored | 32 | 36 |
 | Port group | 1 | 0 |
 | Common configuration commands | 4 | 0 |
 <!-- /commands -->
@@ -101,9 +101,9 @@ The full list is in [docs/COMMANDS.md](docs/COMMANDS.md) and in the help of the 
 
 <!-- limits -->
 - This is a model of a network, not real firmware: protocols converge at once, without Hello timers, the Listening and Learning states or the steps through ExStart.
-- There is no packet capture (Wireshark) and no connection to the real network of your computer. The cloud plays the internet: it answers for public addresses and knows a few names, for example google.com.
-- QoS queues, car, gts and lr are only kept in the configuration: the model has no congestion and no speed. The counters count the packets of ping, tracert, telnet and web pages, not the service packets of protocols.
-- 802.1X, MAC authentication, the portal, SNMP, Smart Link, RRPP, ERPS, stacks, NetStream, PKI and L2TP are only kept in the configuration. The terminal says so after every such command.
+- Packets can be captured and saved for Wireshark, but only those of ping, tracert, telnet and web pages. There is no connection to the real network of your computer. The cloud plays the internet: it answers for public addresses and knows a few names, for example google.com.
+- QoS (car, lr, gts, queues) acts on the streams of the Traffic tab, not on ping: delay and jitter are not counted. The counters count the packets of ping, tracert, telnet and web pages, not the service packets of protocols.
+- SNMP, stacks, NetStream, PKI and L2TP are only kept in the configuration. The terminal says so after every such command.
 - MPLS: LDP, static LSPs, simple TE along the shortest path and L3VPN work. There is no L2VPN, VPLS, Segment Routing, fast reroute or bandwidth.
 - BGP: IPv4, IPv6, VPNv4 and EVPN for VXLAN. There is no VPNv6 and no multicast families.
 - VXLAN: layer 2 bridges and the gateway on Vbdif. VPN routes are not exchanged by EVPN (type 5).

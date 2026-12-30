@@ -3,7 +3,7 @@ import { MODELS, ALIAS, portsOf, cableFor, hasCli } from './catalog.js';
 import { copy, put, child, has, get, kids, configText } from './config.js';
 import { buildIfs, spanningTree, peer, loops } from './l2.js';
 import { directRoutes, staticRoutes, select, ospf, isis, rip, nqaUp, bfdUp, ipLinkUp } from './routing.js';
-import { bgp, vpnPath } from './bgp.js';
+import { dampen, bgp, vpnPath } from './bgp.js';
 import { monitorLink, dynamicVlans, rings, loopGuard, nac } from './guard.js';
 import { load, hasLoad } from './qos.js';
 import { mcast } from './mcast.js';
@@ -108,7 +108,7 @@ export class Net {
     if (!this.dirty && sig === this.runSig) return;
     this.runSig = sig; this.dirty = false; this.gen++; this.busy = true;
     for (let k = 0; k < 4; k++) {
-      this.converge(); const ch = dhcpClients(this); if (!nac(this) && !ch) break; this.dirty = false;
+      this.converge(); const ch = dhcpClients(this), dm = dampen(this); if (!nac(this) && !ch && !dm) break; this.dirty = false;
     }
     mcast(this); if (hasLoad(this) || this.qos?.flows.length) load(this); this.busy = false; this.events(); this.emit('sync');
   }

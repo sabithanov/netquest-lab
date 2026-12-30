@@ -22,7 +22,7 @@ function heads(nfa) {
   const two = a.length === 1 && ['undo', 'display'].includes(a[0].ll) ? first(a[0].to) : null; return { a: a.map(e => e.ll), b: two && two.map(e => e.ll) };
 }
 const lead = p => { const t = []; for (const w of p.split(/\s+/)) { if (/[[\]{}()<|]/.test(w)) break; t.push(w); } return t.join(' '); };
-export const fill = (tpl, a) => tpl.replace(/<(\w+)>/g, (_, k) => String(a[k] ?? '')).trimEnd();
+export const fill = (tpl, a) => tpl.replace(/<(\w+)>/g, (_, k) => String(a[k] ?? ''));
 
 // a command that writes one line of configuration, and its "undo" form
 //   key: identity of the line (the same key is overwritten), may contain <param>; undo: pattern of the undo form (false = none)
@@ -50,10 +50,11 @@ export function set(views, pattern, o = {}) {
 }
 // later modules give a stored command its effect: "live" takes the note away, "retire" removes a loose form that gets an exact one,
 // "shown" marks a value that changes nothing but what a display command prints, "unlist" takes a word out of a general display
+export const MISS = [];                                                          // names that no longer fit; the tests want this list empty
 const over = (c, vs) => c.v.some(v => vs.includes(v)), same = (c, p) => (p instanceof RegExp ? p.test(c.p) : c.p === p);
-export function live(views, pats, o = {}) { const vs = views.split(' '); for (const p of [pats].flat()) { let n = 0; for (const c of CMDS) if (over(c, vs) && same(c, p)) { n++; if (c.note) { c.note = false; if (o.shown) c.shown = o.shown; } } if (!n) throw new Error(`live: no command ${views}: ${p}`); } }
-export function retire(views, pats) { const vs = views.split(' '); for (const p of [pats].flat()) { let n = 0; for (const c of [...CMDS]) if (over(c, vs) && same(c, p) && (c.note || !(p instanceof RegExp))) { n++; c.v = c.v.filter(v => !vs.includes(v)); for (const v of vs) if (BYVIEW.has(v)) BYVIEW.set(v, BYVIEW.get(v).filter(x => x !== c)); if (!c.v.length) CMDS.splice(CMDS.indexOf(c), 1); } if (!n) throw new Error(`retire: no command ${views}: ${p}`); } }
-export function unlist(...words_) { for (const w of words_) { let n = 0; for (const c of [...CMDS]) { const m = /^display ((?:[a-z0-9-]+ )?)\{([^{}]+)\}(.*)$/.exec(c.p); if (!m || !c.generic) continue; const l = m[2].split('|'); if (!l.includes(w)) continue; n++; const q = l.filter(x => x !== w); if (!q.length) { retire(c.v.join(' '), c.p); continue; } c.p = `display ${m[1]}{${q.join('|')}}${m[3]}`; c.nfa = compile(c.p); c.w = heads(c.nfa); } if (!n) throw new Error('unlist: ' + w); } }
+export function live(views, pats, o = {}) { const vs = views.split(' '); for (const p of [pats].flat()) { let n = 0; for (const c of CMDS) if (over(c, vs) && same(c, p)) { n++; if (c.note) { c.note = false; if (o.shown) c.shown = o.shown; } } if (!n) MISS.push(`live ${views}: ${p}`); } }
+export function retire(views, pats) { const vs = views.split(' '); for (const p of [pats].flat()) { let n = 0; for (const c of [...CMDS]) if (over(c, vs) && same(c, p) && (c.note || !(p instanceof RegExp))) { n++; c.v = c.v.filter(v => !vs.includes(v)); for (const v of vs) if (BYVIEW.has(v)) BYVIEW.set(v, BYVIEW.get(v).filter(x => x !== c)); if (!c.v.length) CMDS.splice(CMDS.indexOf(c), 1); } if (!n) MISS.push(`retire ${views}: ${p}`); } }
+export function unlist(...words_) { for (const w of words_) { let n = 0; for (const c of [...CMDS]) { const m = /^display ((?:[a-z0-9-]+ )?)\{([^{}]+)\}(.*)$/.exec(c.p); if (!m || !c.generic) continue; const l = m[2].split('|'); if (!l.includes(w)) continue; n++; const q = l.filter(x => x !== w); if (!q.length) { retire(c.v.join(' '), c.p); continue; } c.p = `display ${m[1]}{${q.join('|')}}${m[3]}`; c.nfa = compile(c.p); c.w = heads(c.nfa); } if (!n) MISS.push('unlist ' + w); } }
 // "x enable" switches
 export const flag = (views, line, o = {}) => set(views, line, { key: line, undo: `undo ${line}`, ...o });
 

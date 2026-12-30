@@ -1,12 +1,12 @@
 # Supported commands
 
-This file is made by `node tools/docs.mjs` from the tables of the engine. There are 2789 command forms: 1740 work in the model, 1049 are only kept in the configuration.
+This file is made by `node tools/docs.mjs` from the tables of the engine. There are 2812 command forms: 1833 work in the model, 979 are only kept in the configuration.
 
 How to read it: `[ ... ]` may be left out, `{ a | b }` means one of them, `<...>` is replaced by your own value. Any word may be shortened while it stays clear. `undo` removes almost every setting.
 
 An asterisk marks commands that are written into the configuration but do not change the work of the network. The terminal says so itself.
 
-## Display and test (in any view) (344)
+## Display and test (in any view) (348)
 
 ```text
   display [wlan] ap-group {all|name <name>}
@@ -43,8 +43,10 @@ An asterisk marks commands that are written into the configuration but do not ch
   display bgp peer verbose
   display bgp routing-table
   display bgp routing-table <ip> [<mask>]
+  display bgp routing-table dampening parameter
   display bgp routing-table peer <ip> {received-routes|advertised-routes} [<text>]
-  display bgp routing-table {statistics|community [<text>]|community-filter <name>|as-path-filter <name>|regular-expression <text>|different-origin-as|dampened|flap-info|cidr|label}
+  display bgp routing-table {dampened|flap-info}
+  display bgp routing-table {statistics|community [<text>]|community-filter <name>|as-path-filter <name>|regular-expression <text>|different-origin-as|cidr|label}
   display bgp vpnv4 all peer [verbose]
   display bgp vpnv4 all routing-table
   display bgp vpnv4 vpn-instance <name> peer [verbose]
@@ -169,6 +171,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   display isis [<1-65535>] {spf-log|name-table|statistics|bfd session all|cost|mesh-group|graceful-restart status} [<text>]
   display keepalive [<text>]
   display key-chain [<text>]
+  display keychain [<name>] [key-id <0-63>]
   display l2-multicast forwarding-table [vlan <1-4094>]
   display license [<text>]
   display lldp neighbor [interface <interface>]
@@ -225,6 +228,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   display ospf [<1-65535>] peer [<interface>] [<ip>]
   display ospf [<1-65535>] peer brief
   display ospf [<1-65535>] routing [<ip>]
+  display ospf [<1-65535>] sham-link [area <area>]
   display ospf [<1-65535>] {abr-asbr|vlink|spf-statistics|asbr-summary}
   display ospf [<1-65535>] {error|cumulative|statistics} [<text>]
   display ospf [<1-65535>] {nexthop|request-queue|retrans-queue|bfd session all|mesh-group|sham-link|graceful-restart|global-statistics|sr}
@@ -338,7 +342,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   display {ndp|ntdp|cluster|vlan-mapping|bpdu-tunnel|l2protocol-tunnel|sflow|poe|auto-defend|switchover state|efm|cfm|macsec} [<text>]
   display {references|wlan config-errors|wlan calibrate|wlan ids|wlan ac|channel|ac protect|wids|mesh|wds|country-code|{sta-blacklist-profile|sta-whitelist-profile|traffic-profile|radio-2g-profile|radio-5g-profile|ap-system-profile|rrm-profile|wired-port-profile|air-scan-profile|wids-profile}} [<text>]
   display {rsa|dsa|ecc} local-key-pair public
-  display {stack|keychain|pki|l2tp|fr|css|cpu-defend|netstream|nqa-agent} [<text>]
+  display {stack|pki|l2tp|fr|css|cpu-defend|netstream|nqa-agent} [<text>]
   display {web-manager|user-manage|vsys|engine|profile|traffic-policy rule|policy-based-route rule|sslvpn|healthcheck|link-group} [<text>]
   ping [ip] (-c <1-1000>|-s <20-9600>|-a <ip>|-t <0-65535>|-m <1-10000>|-i <interface>|-h <1-255>|-n|-q|-f|-d|-r|-v|-vpn-instance <vpn>|-tos <number>)… <host>
   ping [ip] (-c <1-1000>|-s <20-9600>|-a <ip>|-t <0-65535>|-m <1-10000>|-i <interface>|-h <1-255>|-n|-q|-f|-d|-r|-v|-vpn-instance <vpn>|-tos <number>)… <ip>
@@ -355,7 +359,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   undo screen-length temporary
 ```
 
-## User view <...> (60)
+## User view <...> (61)
 
 ```text
 * arp-ping {ip <ip> [interface <interface>]|mac <mac> [<text>]}
@@ -386,6 +390,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   rename <name> <name>
   reset arp {all|dynamic|interface <interface>}
   reset bgp <text>
+  reset bgp {dampening|flap-info} [<text>]
   reset counters interface [<interface>]
   reset firewall session table [<text>]
   reset mac-address
@@ -600,7 +605,7 @@ An asterisk marks commands that are written into the configuration but do not ch
 * ip netstream <text>
 * ip option <text>
   ip pool <name>
-* ip rd-filter <number> {permit|deny} <name>
+  ip rd-filter <1-255> {permit|deny} <name>
   ip route-static <ip> <mask> <interface> (preference <1-255>|tag <1-4294967295>|permanent|track bfd-session <bfd>|track nqa <name> <name>|track ip-link <ipl>)… [description <text>]
   ip route-static <ip> <mask> <interface> <ip> (preference <1-255>|tag <1-4294967295>|permanent|track bfd-session <bfd>|track nqa <name> <name>|track ip-link <ipl>)… [description <text>]
   ip route-static <ip> <mask> <ip> (preference <1-255>|tag <1-4294967295>|permanent|track bfd-session <bfd>|track nqa <name> <name>|track ip-link <ipl>)… [description <text>]
@@ -642,7 +647,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   isis [<1-65535>] [vpn-instance <vpn>]
 * isp name <name>
 * keep-alive <text>
-* keychain <name> [mode {absolute|periodic daily|periodic weekly}]
+  keychain <name> [mode {absolute|periodic daily|periodic weekly}]
 * l2tp domain <text>
 * l2tp enable
 * l2tp-group <1-1000>
@@ -1012,7 +1017,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   {ssh|sftp|scp} <text>
 ```
 
-## Interface (537)
+## Interface (538)
 
 ```text
 * admin-vrrp <text>
@@ -1161,7 +1166,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   ipv6 nd ra halt
 * ipv6 tcp <text>
 * ipv6 verify <text>
-* isis authentication-mode keychain <name>
+  isis authentication-mode keychain <name>
   isis authentication-mode {simple [plain|cipher] <name>|{md5|hmac-md5|hmac-sha256} [<1-255> [plain|cipher] <name>]|null}
 * isis bfd {enable|static|block}
   isis circuit-level {level-1|level-2|level-1-2}
@@ -1179,7 +1184,7 @@ An asterisk marks commands that are written into the configuration but do not ch
 * isis ppp-negotiation {2-way|3-way}
   isis silent [advertise-zero-cost]
 * isis small-hello
-* isis suppress-reachability
+  isis suppress-reachability
 * isis tag-value <number>
 * isis timer <text>
 * jumboframe enable <number>
@@ -1273,7 +1278,7 @@ An asterisk marks commands that are written into the configuration but do not ch
 * ntp-service disable
 * ntp-service multicast-client [<ip>]
 * ntp-service multicast-server [<ip>]
-* ospf authentication-mode keychain <name>
+  ospf authentication-mode keychain <name>
   ospf authentication-mode {simple [plain|cipher] <name>|{md5|hmac-md5|hmac-sha256} [<1-255> [plain|cipher] <name>]|null}
 * ospf bfd <text>
   ospf bfd enable
@@ -1284,22 +1289,22 @@ An asterisk marks commands that are written into the configuration but do not ch
 * ospf filter-lsa-out <text>
 * ospf ldp-sync
 * ospf mpls-te <text>
-* ospf mtu-enable
+  ospf mtu-enable
   ospf network-type {broadcast|nbma|p2mp|p2p}
-* ospf p2mp-mask-ignore
+  ospf p2mp-mask-ignore
   ospf smart-discover
-* ospf suppress-reachability
+  ospf suppress-reachability
   ospf timer dead <1-65535>
   ospf timer hello <1-65535>
 * ospf timer {retransmit|wait|poll} <number>
 * ospf trans-delay <number>
 * ospf valid-ttl-hops <text>
   ospfv3 <1-65535> area <area> [instance <0-255>]
-* ospfv3 authentication-mode <text>
+  ospfv3 authentication-mode {simple [plain|cipher] <name>|{md5|hmac-md5|hmac-sha256} [<1-255> [plain|cipher] <name>]|null}
 * ospfv3 bfd enable
   ospfv3 cost <1-65535>
   ospfv3 dr-priority <0-255>
-* ospfv3 mtu-ignore
+  ospfv3 mtu-ignore
   ospfv3 network-type {broadcast|nbma|p2mp|p2p}
   ospfv3 timer dead <1-65535>
   ospfv3 timer hello <1-65535>
@@ -1384,6 +1389,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   remote address {<ip>|pool <pool>}
   restart
 * reverse-route next-hop <ip>
+  rip authentication-mode keychain <name>
   rip authentication-mode {simple [plain|cipher] <name>|md5 {nonstandard|usual} [plain|cipher] <name> [<1-255>]}
 * rip bfd <text>
   rip metricin <0-15>
@@ -1623,15 +1629,15 @@ An asterisk marks commands that are written into the configuration but do not ch
   vlan-mapping modulo <1-64>
 ```
 
-## OSPF and OSPFv3 (81)
+## OSPF and OSPFv3 (85)
 
 ```text
   abr-summary <ip> <mask> (advertise|not-advertise|cost <0-16777214>)…
-* abr-summary <text>
+  abr-summary <ipv6/len> (not-advertise|advertise|cost <1-16777214>|tag <number>)…
   area <area>
   asbr-summary <ip> <mask> (not-advertise|tag <0-4294967295>|cost <0-16777214>)…
-* asbr-summary <text>
-* authentication-mode <text>
+  asbr-summary <ipv6/len> (not-advertise|advertise|cost <1-16777214>|tag <number>)…
+  authentication-mode keychain <name>
   authentication-mode {simple [plain|cipher] <name>|{md5|hmac-md5|hmac-sha256} [<1-255> [plain|cipher] <name>]|null}
   bandwidth-reference <1-2147483648>
   bfd all-interfaces <text>
@@ -1644,30 +1650,30 @@ An asterisk marks commands that are written into the configuration but do not ch
   description <text>
 * dn-bit-check disable <name>
 * dn-bit-set disable <name>
-* domain-id <text>
+  domain-id <text>
   enable log
-* filter <text>
   filter {<2000-2999>|ip-prefix <pfx>|route-policy <name>} export
   filter {<2000-2999>|ip-prefix <pfx>|route-policy <name>} import
+  filter {<2000-3999>|ipv6-prefix <pfx>|route-policy <name>} {import|export}
   filter-policy {<2000-2999>|ip-prefix <pfx>|route-policy <name>} export [{direct|static|unr|rip [<1-65535>]|ospf [<1-65535>]|isis [<1-65535>]|bgp [permit-ibgp]}|<interface>]
   filter-policy {<2000-2999>|ip-prefix <pfx>|route-policy <name>} import [<interface>]
 * flooding-control <text>
-* frr
+  frr
 * graceful-restart
 * graceful-restart <text>
   import-route {direct|static|ripng [<1-65535>]|ospfv3 [<1-65535>]} (cost <0-16777214>|type <1-2>)…
   import-route {direct|static|unr|rip [<1-65535>]|ospf [<1-65535>]|isis [<1-65535>]|bgp [permit-ibgp]} (cost <0-16777215>|type <1-2>|tag <0-4294967295>|route-policy <name>|med <0-4294967295>|cost-type <name>|{level-1|level-2|level-1-2})…
   log-peer-change
-* loop-free-alternate
+  loop-free-alternate
 * lsa-arrival-interval <text>
 * lsa-group-pacing <text>
 * lsa-originate-interval <text>
-* lsdb-overflow-limit <number>
+  lsdb-overflow-limit <number>
   maximum load-balancing <1-32>
-* maximum-routes <text>
+  maximum-routes <text>
   mpls-te enable
   network <ip> <wildcard> [description <text>]
-* nexthop <ip> weight <number>
+  nexthop <ip> weight <1-254>
   nssa (default-route-advertise|no-import-route|no-summary)…
   nssa (default-route-advertise|no-import-route|no-summary|flush-waiting-timer <1-40>|translator-always)…
 * opaque-capability enable
@@ -1675,63 +1681,71 @@ An asterisk marks commands that are written into the configuration but do not ch
 * peer hold-max-cost timer <number>
   preference <1-255>
   preference ase <1-255>
-* preference ase route-policy <name> [<number>]
-* preference route-policy <name> [<number>]
+  preference ase route-policy <name> [<1-255>]
+  preference route-policy <name> [<1-255>]
 * prefix-priority <text>
 * range <text>
 * retransmission-limit <text>
   rfc1583 compatible
 * route-tag <text>
   router-id <ip>
-* sham-link <ip> <ip> [<text>]
+  sham-link <ip> <ip> [cost <1-65535>] [<text>]
   silent-interface {all|<interface>}
 * snmp-agent trap enable feature-name ospf
 * spf-schedule-interval <text>
   stub [no-summary]
-* stub-router [<text>]
+  stub-router [<text>]
 * suppress-default-route-advertisement
-* suppress-reachability
+  suppress-reachability
 * traffic-adjustment
+  undo abr-summary <ipv6/len>
   undo area <area>
+  undo asbr-summary <ipv6/len>
   undo filter [<text>] export
   undo filter [<text>] import
+  undo filter [<text>] {import|export}
   undo filter-policy [<text>]
   undo import-route <name> [<text>]
   undo import-route {direct|static|unr|rip [<1-65535>]|ospf [<1-65535>]|isis [<1-65535>]|bgp [permit-ibgp]}
   undo network <ip> <wildcard>
+  undo nexthop <ip> weight
   undo nssa [<text>]
   undo preference [ase]
   undo router-id
+  undo sham-link <ip> <ip>
   undo silent-interface {all|<interface>}
   undo stub [<text>]
   vlink-peer <ip> [<text>]
-* vlink-peer <text>
 * vpn-instance-capability simple
 ```
 
-## IS-IS (50)
+## IS-IS (57)
 
 ```text
 * adjacency-strict-check enable
-* area-authentication-mode <text>
-* attached-bit advertise {always|never}
-* auto-cost enable
-* avoid-learned-default
-* bandwidth-reference <number>
+  area-authentication-mode keychain <name>
+  area-authentication-mode {simple|md5|hmac-sha256 key-id <0-65535>} [plain|cipher] <name> [ip|osi] [snp-packet {authentication-avoid|send-only}] [all-send-only]
+  attached-bit advertise always
+  attached-bit advertise never
+  attached-bit avoid-learned-default
+  auto-cost enable
+  avoid-learned-default
+  bandwidth-reference <1-2147483648>
   bfd all-interfaces enable
   circuit-cost <1-16777214>
   cost-style {narrow|wide|wide-compatible|narrow-compatible|compatible}
   default-route-advertise (always|cost <0-16777214>|type <1-2>|permit-calculate-other|match <name>|route-policy <name>)…
-* default-route-advertise <text>
+  default-route-advertise [always|match default|route-policy <name>] [cost <0-4261412864>] [tag <number>] [level-1|level-2|level-1-2] [avoid-learning]
   description <text>
-* domain-authentication-mode <text>
+  domain-authentication-mode keychain <name>
+  domain-authentication-mode {simple|md5|hmac-sha256 key-id <0-65535>} [plain|cipher] <name> [ip|osi] [snp-packet {authentication-avoid|send-only}] [all-send-only]
 * dynamic-name <name>
   filter-policy {<2000-2999>|ip-prefix <pfx>|route-policy <name>} export [{direct|static|unr|rip [<1-65535>]|ospf [<1-65535>]|isis [<1-65535>]|bgp [permit-ibgp]}|<interface>]
   filter-policy {<2000-2999>|ip-prefix <pfx>|route-policy <name>} import [<interface>]
 * flash-flood [<text>]
-* frr
+  frr
 * graceful-restart [<text>]
-* import-route isis level-1 into level-2 [<text>]
+  import-route isis level-1 into level-2 [filter-policy {<2000-2999>|ip-prefix <pfx>|route-policy <name>}] [tag <number>]
   import-route isis level-2 into level-1 [filter-policy {<2000-2999>|ip-prefix <pfx>|route-policy <name>}|tag <number>]
   import-route {direct|static|unr|rip [<1-65535>]|ospf [<1-65535>]|isis [<1-65535>]|bgp [permit-ibgp]} (cost <0-16777215>|type <1-2>|tag <0-4294967295>|route-policy <name>|med <0-4294967295>|cost-type <name>|{level-1|level-2|level-1-2})…
   ipv6 default-route-advertise (always|cost <0-16777214>|route-policy <name>|{level-1|level-2|level-1-2})…
@@ -1746,25 +1760,28 @@ An asterisk marks commands that are written into the configuration but do not ch
 * max-overload <text>
   maximum load-balancing <1-32>
   network-entity <name>
+  nexthop <ip> weight <1-254>
 * nexthop <ip> weight <number>
 * optional-checksum enable
   preference <1-255>
 * prefix-priority <text>
 * purge-originator-identification enable
-* set-overload
-* set-overload <text>
+  set-overload
+  set-overload <text>
   summary <ip> <mask> [<text>]
-* suppress-reachability <text>
+  suppress-reachability <text>
 * timer <text>
   traffic-eng [level-1|level-2|level-1-2]
+  undo attached-bit advertise
 * undo dcn
   undo filter-policy [<text>]
   undo import-route {direct|static|unr|rip [<1-65535>]|ospf [<1-65535>]|isis [<1-65535>]|bgp [permit-ibgp]}
   undo ipv6 import-route <name> [<text>]
+  undo nexthop <ip> weight
 * virtual-system <name>
 ```
 
-## RIP and RIPng (28)
+## RIP and RIPng (29)
 
 ```text
   bfd all-interfaces enable
@@ -1772,7 +1789,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   default-cost <0-15>
   default-route originate [cost <0-15>] [<text>]
   description <text>
-* filter-policy gateway <name> import
+  filter-policy gateway <name> import
   filter-policy {<2000-2999>|ip-prefix <pfx>|route-policy <name>} export [{direct|static|unr|rip [<1-65535>]|ospf [<1-65535>]|isis [<1-65535>]|bgp [permit-ibgp]}|<interface>]
   filter-policy {<2000-2999>|ip-prefix <pfx>|route-policy <name>} import [<interface>]
 * graceful-restart
@@ -1783,7 +1800,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   network <ip>
 * peer <ip>
   preference <1-255>
-* preference route-policy <name>
+  preference route-policy <name>
 * replay-protect [<number>]
   silent-interface {all|<interface>}
   summary
@@ -1792,15 +1809,16 @@ An asterisk marks commands that are written into the configuration but do not ch
   undo import-route <name> [<text>]
   undo import-route {direct|static|unr|rip [<1-65535>]|ospf [<1-65535>]|isis [<1-65535>]|bgp [permit-ibgp]}
   undo network <ip>
+  undo peer <ip>
   undo summary
   verify-source
   version <1-2>
 ```
 
-## BGP and its address families (197)
+## BGP and its address families (205)
 
 ```text
-* active-route-advertise
+  active-route-advertise
   aggregate <ip> <mask> (as-set|detail-suppressed|suppress-policy <name>|attribute-policy <name>)…
   aggregate {<ipv6/len>|<ipv6> <0-128>} (as-set|detail-suppressed|suppress-policy <name>|attribute-policy <name>)…
 * as-notation plain
@@ -1808,9 +1826,10 @@ An asterisk marks commands that are written into the configuration but do not ch
 * attribute-set enable
 * bestroute add-path <text>
   bestroute as-path-ignore
-* bestroute med-none-as-maximum
-* bestroute med-plus-igp
-* bestroute {med-confederation|med-none-as-maximum|igp-metric-ignore|nexthop-resolved <text>}
+  bestroute igp-metric-ignore
+  bestroute med-confederation
+  bestroute med-none-as-maximum
+  bestroute med-plus-igp
 * bgp-monitor <text>
 * check-first-as
   compare-different-as-med
@@ -1818,7 +1837,7 @@ An asterisk marks commands that are written into the configuration but do not ch
 * confederation nonstandard
   confederation peer-as <as> [<as>] [<as>] [<as>] [<as>]
   dampening
-* dampening <text>
+  dampening [ibgp] [<text>]
   default ipv4-unicast
   default local-preference <0-4294967295>
   default med <0-4294967295>
@@ -1843,7 +1862,9 @@ An asterisk marks commands that are written into the configuration but do not ch
 * l2vpn-ad-family
   l2vpn-family evpn
 * label-free
-* load-balancing {as-path-ignore|as-path-relax|eibgp <number>}
+  load-balancing as-path-ignore
+  load-balancing as-path-relax
+  load-balancing eibgp <1-32>
 * log-peer-change
   maximum load-balancing [ibgp|ebgp] <1-32>
   network <ip> [<mask>] [route-policy <name>]
@@ -1855,13 +1876,13 @@ An asterisk marks commands that are written into the configuration but do not ch
 * peer {<ip>|<ipv6>|<name>} advertise-ext-community
   peer {<ip>|<ipv6>|<name>} allow-as-loop [<1-10>]
   peer {<ip>|<ipv6>|<name>} as-number <as>
-* peer {<ip>|<ipv6>|<name>} as-path-filter <name> export
-* peer {<ip>|<ipv6>|<name>} as-path-filter <name> import
+  peer {<ip>|<ipv6>|<name>} as-path-filter <name> export
+  peer {<ip>|<ipv6>|<name>} as-path-filter <name> import
   peer {<ip>|<ipv6>|<name>} bfd <text>
   peer {<ip>|<ipv6>|<name>} bfd enable
   peer {<ip>|<ipv6>|<name>} capability-advertise <text>
   peer {<ip>|<ipv6>|<name>} connect-interface <interface> [<ip>]
-* peer {<ip>|<ipv6>|<name>} connect-only
+  peer {<ip>|<ipv6>|<name>} connect-only
   peer {<ip>|<ipv6>|<name>} default-route-advertise [<text>]
   peer {<ip>|<ipv6>|<name>} description <text>
 * peer {<ip>|<ipv6>|<name>} discard-ext-community
@@ -1877,9 +1898,9 @@ An asterisk marks commands that are written into the configuration but do not ch
   peer {<ip>|<ipv6>|<name>} ip-prefix <name> export
   peer {<ip>|<ipv6>|<name>} ip-prefix <name> import
   peer {<ip>|<ipv6>|<name>} keep-all-routes
-* peer {<ip>|<ipv6>|<name>} keychain <name>
+  peer {<ip>|<ipv6>|<name>} keychain <name>
   peer {<ip>|<ipv6>|<name>} label-route-capability [<text>]
-* peer {<ip>|<ipv6>|<name>} listen-only
+  peer {<ip>|<ipv6>|<name>} listen-only
   peer {<ip>|<ipv6>|<name>} log-change
 * peer {<ip>|<ipv6>|<name>} mpls-local-ifnet disable
   peer {<ip>|<ipv6>|<name>} next-hop-invariable
@@ -1906,15 +1927,15 @@ An asterisk marks commands that are written into the configuration but do not ch
   peer {<ip>|<name>} advertise {irb|irbv6|encap-type vxlan|arp|nd|mac-ip}
   policy vpn-target
   preference <1-255> <1-255> <1-255>
-* preference route-policy <name>
+  preference route-policy <name>
 * reflect between-clients
 * reflect change-path-attribute
   reflector cluster-id <name>
 * route-relay-tunnel
 * route-select delay <number>
   router-id <ip>
-* routing-table limit <text>
-* shutdown
+  routing-table limit <text>
+  shutdown
   summary automatic
 * supernet unicast advertise enable
   synchronization
@@ -1922,12 +1943,14 @@ An asterisk marks commands that are written into the configuration but do not ch
   undo aggregate <ip> <mask>
   undo aggregate {<ipv6/len>|<ipv6> <0-128>} (as-set|detail-suppressed|suppress-policy <name>|attribute-policy <name>)…
   undo bestroute as-path-ignore [<text>]
+* undo check-first-as
   undo compare-different-as-med [<text>]
   undo dampening [<text>]
   undo default ipv4-unicast
   undo default local-preference [<text>]
   undo default med [<text>]
   undo default-route imported [<text>]
+* undo ebgp-interface-sensitive
   undo filter-policy [<text>]
   undo group <name>
   undo import-route {direct|static|unr|rip [<1-65535>]|ospf [<1-65535>]|isis [<1-65535>]|bgp [permit-ibgp]}
@@ -1942,6 +1965,8 @@ An asterisk marks commands that are written into the configuration but do not ch
   undo peer {<ip>|<ipv6>|<name>} advertise-ext-community [<text>]
   undo peer {<ip>|<ipv6>|<name>} allow-as-loop [<text>]
   undo peer {<ip>|<ipv6>|<name>} as-number [<text>]
+  undo peer {<ip>|<ipv6>|<name>} as-path-filter [<name>] export
+  undo peer {<ip>|<ipv6>|<name>} as-path-filter [<name>] import
   undo peer {<ip>|<ipv6>|<name>} bfd [<text>]
   undo peer {<ip>|<ipv6>|<name>} capability-advertise [<text>]
   undo peer {<ip>|<ipv6>|<name>} connect-interface [<text>]
@@ -1990,6 +2015,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   undo peer {<ip>|<name>} advertise {irb|irbv6|encap-type vxlan|arp|nd|mac-ip}
   undo policy vpn-target
   undo preference [<text>]
+  undo reflect between-clients
   undo reflector cluster-id [<text>]
   undo summary automatic [<text>]
   undo synchronization
@@ -2208,22 +2234,22 @@ An asterisk marks commands that are written into the configuration but do not ch
 ## Route policies (47)
 
 ```text
-* apply as-path none overwrite
+  apply as-path none overwrite
   apply as-path {<as> [<as>] [<as>] [<as>] [<as>]} {additive|overwrite}
 * apply backup-interface <interface>
 * apply backup-nexthop <name>
-* apply comm-filter <text>
+  apply comm-filter <name> delete
   apply community {none|(<community>|internet|no-advertise|no-export|no-export-subconfed)…} [additive]
   apply cost [+|-] <0-4294967295>
-* apply cost {igp-cost|inherit|none}
+  apply cost {igp-cost|inherit|none}
   apply cost-type {type-1|type-2|internal|external}
 * apply dampening <text>
   apply extcommunity rt <community> [rt <community>] [additive]
   apply ip-address next-hop <ip>
-* apply ip-address next-hop {peer-address|blackhole}
+  apply ip-address next-hop {peer-address|blackhole}
 * apply ip-precedence <number>
   apply ipv6 next-hop <ipv6>
-* apply isis {level-1|level-2|level-1-2}
+  apply isis {level-1|level-2|level-1-2}
 * apply large-community <text>
   apply local-preference <0-4294967295>
 * apply mpls-label
@@ -2235,9 +2261,9 @@ An asterisk marks commands that are written into the configuration but do not ch
   apply tag <0-4294967295>
 * apply traffic-index <number>
 * apply tunnel-policy <name>
-* continue [<number>]
+  continue [<0-65535>]
   description <text>
-* goto next-node [<number>]
+  goto next-node [<0-65535>]
   if-match acl <name>
   if-match as-path-filter <name>
   if-match community-filter <name> [whole-match]
@@ -2246,12 +2272,12 @@ An asterisk marks commands that are written into the configuration but do not ch
   if-match interface <interface>
 * if-match ip group-address {acl <number>|ip-prefix <name>}
   if-match ip next-hop {acl <2000-2999>|ip-prefix <name>}
-* if-match ip route-source {acl <number>|ip-prefix <name>}
+  if-match ip route-source {acl <2000-2999>|ip-prefix <name>}
   if-match ip-prefix <name>
-* if-match ipv6 {address|next-hop|route-source} prefix-list <name>
+  if-match ipv6 {address|next-hop|route-source} prefix-list <name>
 * if-match large-community-filter <name>
 * if-match mpls-label
-* if-match rd-filter <number>
+  if-match rd-filter <1-255>
   if-match route-type {external-type1|external-type2|external-type1or2|internal|nssa-external-type1|nssa-external-type2}
   if-match tag <0-4294967295>
   undo {if-match|apply} {ipv6|extcommunity-filter|extcommunity} [<text>]
@@ -2854,18 +2880,16 @@ An asterisk marks commands that are written into the configuration but do not ch
 * wpa ptk-update <text>
 ```
 
-## Sections that are only stored (71)
+## Sections that are only stored (68)
 
 ```text
   <text>
-* algorithm <text>
 * allow l2tp <text>
 * ca id <name>
 * certificate-check none
 * common-name <text>
   control-vlan <number>
 * country <name>
-* default send-key-id
   description <text>
 * email <name>
 * encapsulation {vlan|ethernet}
@@ -2879,8 +2903,7 @@ An asterisk marks commands that are written into the configuration but do not ch
   holdoff-timer <number>
 * ike-peer <name>
 * ip-address <ip>
-* key-id <text>
-* key-string <text>
+  key-id <0-63>
   load-balance instance <text>
 * locality <text>
 * mandatory-chap
@@ -2902,8 +2925,7 @@ An asterisk marks commands that are written into the configuration but do not ch
 * pwsignal bgp
 * pwsignal ldp
   raps-mel <number>
-* receive-time <text>
-* receive-tolerance <text>
+  receive-tolerance <text>
   restore enable
   revertive {enable|disable}
   ring <1-64> enable
@@ -2911,18 +2933,19 @@ An asterisk marks commands that are written into the configuration but do not ch
 * rsa local-key-pair <name>
 * sa duration <text>
 * security acl <number>
-* send-time <text>
 * shutdown
   smart-link enable
   smart-link group <1-48> uplink
 * start l2tp <text>
 * state <text>
-* tcp-kind <number>
+  tcp-algorithm-id <text>
+  tcp-kind <28-255>
   timer hello-timer <1-10> fail-timer <3-30>
   timer recover-time <0-600>
   timer wtr <30-1200>
 * tnl-policy <name>
 * tunnel <text>
+  undo key-id <0-63>
   undo ring <1-64> [enable]
 * undo tunnel authentication
   version {v1|v2}
@@ -2948,9 +2971,9 @@ An asterisk marks commands that are written into the configuration but do not ch
 ## What is not simulated
 
 - This is a model of a network, not real firmware: protocols converge at once, without Hello timers, the Listening and Learning states or the steps through ExStart.
-- There is no packet capture (Wireshark) and no connection to the real network of your computer. The cloud plays the internet: it answers for public addresses and knows a few names, for example google.com.
-- QoS queues, car, gts and lr are only kept in the configuration: the model has no congestion and no speed. The counters count the packets of ping, tracert, telnet and web pages, not the service packets of protocols.
-- 802.1X, MAC authentication, the portal, SNMP, Smart Link, RRPP, ERPS, stacks, NetStream, PKI and L2TP are only kept in the configuration. The terminal says so after every such command.
+- Packets can be captured and saved for Wireshark, but only those of ping, tracert, telnet and web pages. There is no connection to the real network of your computer. The cloud plays the internet: it answers for public addresses and knows a few names, for example google.com.
+- QoS (car, lr, gts, queues) acts on the streams of the Traffic tab, not on ping: delay and jitter are not counted. The counters count the packets of ping, tracert, telnet and web pages, not the service packets of protocols.
+- SNMP, stacks, NetStream, PKI and L2TP are only kept in the configuration. The terminal says so after every such command.
 - MPLS: LDP, static LSPs, simple TE along the shortest path and L3VPN work. There is no L2VPN, VPLS, Segment Routing, fast reroute or bandwidth.
 - BGP: IPv4, IPv6, VPNv4 and EVPN for VXLAN. There is no VPNv6 and no multicast families.
 - VXLAN: layer 2 bridges and the gateway on Vbdif. VPN routes are not exchanged by EVPN (type 5).
