@@ -164,8 +164,8 @@ export function carries(r, v) {
   return c.t === 'trunk' ? c.allow.has(v) : c.t === 'hybrid' ? c.u.has(v) || c.t2?.has(v) || hybridSets(r).t.has(v) : c.pv === v;
 }
 // tags on the wire -> [VLAN, inner tags], or a reason
-export function ingress(r, tags) {
-  const c = vcfg(r);
+export function ingress(r, tags, mac) {
+  const c = vcfg(r); if (!tags.length && mac && has(r.node, 'mac-vlan enable') && linkType(r) === 'hybrid') for (const n of kids(r.dev.cfg, 'vlan')) if (has(n, 'mac-vlan mac-address ' + mac)) { const h = hybridSets(r), v = +n.id; return h.u.has(v) || h.t.has(v) ? { v, inner: [] } : { why: 'allow', v }; }
   if (c.t === 'dot1q-tunnel') return { v: c.pv, inner: tags };
   let v = tags.length ? tags[0] : c.pv, inner = tags.slice(1);
   if (tags.length) for (const s of c.stack) if (s.l.includes(tags[0])) return { v: s.to, inner: tags };
@@ -320,7 +320,7 @@ export function flood(net, src) {
     const r = rifOf(port);
     if (!r) { no(d, 'member', port); return; }
     if (d.bd) for (const s of d.ifs.values()) if (s.kind === 'l2sub' && s.parent === r && s.up && s.enc && s.bd !== undefined && (s.enc.t === 'default' || (s.enc.t === 'untag' ? !tags.length : tags[0] === s.enc.v))) { bridgeBd(d, s.bd, s.enc.t === 'dot1q' ? tags.slice(1) : tags, s, port, step); return; }
-    if (r.l2) { const g = ingress(r, tags); if (g.why) no(d, g.why, port, g.v ?? tags[0]); else bridge(d, g.v, g.inner, r, port, step); return; }
+    if (r.l2) { const g = ingress(r, tags, src.mac); if (g.why) no(d, g.why, port, g.v ?? tags[0]); else bridge(d, g.v, g.inner, r, port, step); return; }
     if (!tags.length) { recv.push({ rif: r, port, step }); return; }
     for (const s of d.ifs.values()) {
       if (s.kind !== 'sub' || s.parent !== r || !s.up) continue;

@@ -7,6 +7,7 @@ import './cmd-vpn.js';
 import './cmd-more.js';
 import './cmd-mcast.js';
 import './cmd-dc.js';
+import './cmd-rest.js';
 export { joinGroup, stream, received, isGroup } from './mcast.js';
 export { logLine, stamp, hms, ntpState } from './cmd-display.js';
 export { HostShell, setStatic, setDhcp, hostAddr, hostGw, hostDns, dhcpWhy } from './host.js';

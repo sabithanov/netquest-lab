@@ -2,13 +2,14 @@
 import { get, has, kids, list } from './config.js';
 import { net4, net6, same4, mask4, bcast4, famOf, V4, V6, isLinkLocal, classful, str4 } from './ip.js';
 import { flood } from './l2.js';
-import { lookup, acl, tunnelPeer, P2P, send } from './l3.js';
+import { lookup, acl, tunnelPeers, mgre, P2P, send } from './l3.js';
 
 const PREF = { direct: 0, ospf: 10, isis: 15, static: 60, rip: 100, ospfase: 150, ospfnssa: 150, bgp: 255 };
 export const rkey = r => r.d + '/' + r.l;
 
 // ------------------------------------------------------------------ filters and route policies
 export function prefixList(d, name, dst, len) {
+  if (typeof dst === 'bigint') { const m = list(d.cfg, `ip ipv6-prefix ${name} `).sort((a, b) => a.i - b.i); if (!m.length) return 'permit'; for (const x of m) if ((x.l === 0 || V6.same(dst, x.d, x.l)) && len >= (x.ge ?? x.l) && len <= (x.le ?? (x.ge ? 128 : x.l))) return x.permit ? 'permit' : 'deny'; return 'deny'; }
   const l = list(d.cfg, `ip ip-prefix ${name} `); if (!l.length) return 'permit';
   for (const x of l.sort((a, b) => a.i - b.i)) {
     const lo = x.ge ?? x.l, hi = x.le ?? (x.ge ? 32 : x.l);
@@ -25,16 +26,16 @@ export function policy(d, name, r) {
   const nodes = kids(d.cfg, 'routepol').filter(n => n.name === name).sort((a, b) => a.node - b.node); if (!nodes.length) return r;
   for (const n of nodes) {
     const by = {}; for (const m of list(n, 'if-match ')) (by[m.t] ??= []).push(m);
-    const ok = Object.entries(by).every(([t, l]) => l.some(m => t === 'acl' ? aclRoute(d, m.v, r.d) : t === 'ip-prefix' ? prefixList(d, m.v, r.d, r.l) === 'permit' : t === 'cost' ? r.cost === m.v : t === 'tag' ? r.tag === m.v
+    const ok = Object.entries(by).every(([t, l]) => l.some(m => t === 'acl' ? aclRoute(d, m.v, r.d) : t === 'ip-prefix' ? typeof r.d === 'number' && prefixList(d, m.v, r.d, r.l) === 'permit' : t === 'ipv6-prefix' ? typeof r.d === 'bigint' && prefixList(d, m.v, r.d, r.l) === 'permit' : t === 'extcommunity-filter' ? (() => { for (const x of list(d.cfg, `ip extcommunity-filter ${m.v} `)) if (x.rt.every(c => (r.rts || []).includes(c))) return x.permit; return false; })() : t === 'cost' ? r.cost === m.v : t === 'tag' ? r.tag === m.v
       : t === 'as-path-filter' ? asPathOk(d, m.v, r.path) : t === 'community-filter' ? commOk(d, m.v, r.comm) : t === 'interface' ? r.nh?.[0]?.rif?.name === m.v : t === 'next-hop' ? r.nha !== undefined && (m.acl ? aclRoute(d, m.acl, r.nha) : prefixList(d, m.v, r.nha, 32) === 'permit')
         : t === 'route-type' ? (m.v === 'external-type1' ? r.etype === 1 : m.v === 'external-type2' ? r.etype === 2 : r.proto === 'ospf') : false));
     if (!ok) continue;
     if (!n.permit) return null;
     const o = { ...r };
-    for (const a of list(n, 'apply ')) {
+    for (const a of list(n, 'apply ')) { if (!a.t) continue;
       if (a.t === 'cost') o.cost = o.med = a.op === '+' ? (o.cost || 0) + a.v : a.op === '-' ? Math.max(0, (o.cost || 0) - a.v) : a.v;
       if (a.t === 'cost-type') o.ctype = a.v; if (a.t === 'tag') o.tag = a.v; if (a.t === 'local-preference') o.lp = a.v; if (a.t === 'preferred-value') o.pv = a.v; if (a.t === 'preference') o.pref = a.v;
-      if (a.t === 'as-path') o.path = a.add ? [...a.v, ...(o.path || [])] : a.over ? [...a.v] : [...(o.path || [])]; if (a.t === 'origin') o.origin = a.v; if (a.t === 'next-hop') o.nha = a.v;
+      if (a.t === 'as-path') o.path = a.add ? [...a.v, ...(o.path || [])] : a.over ? [...a.v] : [...(o.path || [])]; if (a.t === 'origin') o.origin = a.v; if (a.t === 'next-hop' && typeof r.d === 'number') o.nha = a.v; if (a.t === 'next-hop6' && typeof r.d === 'bigint') o.nha = a.v; if (a.t === 'extcommunity') o.rts = a.add ? [...new Set([...(o.rts || []), ...a.v])] : a.v;
       if (a.t === 'community') o.comm = a.none ? [] : a.add ? [...new Set([...(o.comm || []), ...a.v])] : a.v;
     }
     return o;
@@ -70,7 +71,7 @@ export function staticRoutes(net, d) {
   for (const s of [...list(d.cfg, 'ip route-static r'), ...list(d.cfg, 'ipv6 route-static r')]) {
     const base = { d: s.d, l: s.l, proto: 'static', pref: s.pref ?? dp, cost: 0, tag: s.tag, want: s, vpn: s.vpn, rvpn: s.pub ? null : s.nvpn ?? s.vpn }; if (s.vpn && !d.cfg.s['vpn ' + s.vpn]) continue;
     if (s.bfd && !bfdUp(net, d, s.bfd)) continue;
-    if (s.nqa && !nqaUp(net, d, s.nqa)) continue;
+    if (s.nqa && !nqaUp(net, d, s.nqa)) continue; if (s.ipl && !ipLinkUp(net, d, s.ipl)) continue;
     if (s.if) {
       const r = d.ifs.get(s.if); if (!r) continue;
       if (r.kind === 'null') { out.push({ ...base, nh: [{ ip: null, rif: r }] }); continue; }
@@ -90,6 +91,7 @@ export function bfdUp(net, d, name) {
   const src = n.src; const via = n.ifn ? d.ifs.get(n.ifn) : null;
   return send(net, d, { src, dst: n.peer, proto: 'udp', sp: 49152, dp: 3784, ttl: 255 }, { via }).ok;
 }
+export function ipLinkUp(net, d, name) { const n = d.cfg.s['iplink ' + name]; if (!n || !has(d.cfg, 'ip-link check enable')) return false; const l = list(n, 'destination '); if (!d.fib) return true; return l.length > 0 && l.some(x => { const t = send(net, d, { dst: x.ip, proto: 'icmp', type: 8, sp: 1, dp: 0, ttl: 255 }, { via: x.if ? d.ifs.get(x.if) : undefined }); return t.ok && send(net, t.dev, { src: t.p.dst, dst: t.p.src, proto: 'icmp', type: 0, sp: 0, dp: t.p.sp, ttl: 255, est: true }, { vpn: t.in?.vpn }).ok; }); }
 export function nqaUp(net, d, id) {
   const n = d.cfg.s['nqa ' + id]; if (!n || !has(n, 'start now')) return false;
   const a = get(n, 'destination-address'); if (!a || !d.fib) return !d.fib;
@@ -219,8 +221,7 @@ export function ospf(net, v = 4) {
   const miss = [];
   for (const p of procs) for (const i of p.ifs) {
     if (i.silent || i.type === 'loop' || i.r.kind === 'loop') continue;
-    const tp = i.r.kind === 'tunnel' ? tunnelPeer(net, i.d, i.r) : null;
-    const heard = i.r.kind === 'tunnel' ? (tp && tp.r.up ? [{ rif: tp.r }] : []) : i.r.kind === 'dialer' ? [net.byId(i.d.rt.ppp[i.r.name]?.dev)?.ifs.get(i.d.rt.ppp[i.r.name]?.if)].filter(Boolean).map(rif => ({ rif }))
+    const heard = i.r.kind === 'tunnel' ? tunnelPeers(net, i.d, i.r).filter(t => t.r.up).map(t => ({ rif: t.r })) : i.r.kind === 'dialer' ? [net.byId(i.d.rt.ppp[i.r.name]?.dev)?.ifs.get(i.d.rt.ppp[i.r.name]?.if)].filter(Boolean).map(rif => ({ rif }))
       : i.r.kind === 'vt' ? (i.d.rt.vts[i.r.name] || []).map(c => ({ rif: net.byId(c.dev)?.ifs.get(c.if) })).filter(x => x.rif) : flood(net, i.r).recv;
     for (const h of heard) for (const j of at.get(h.rif) || []) {
       if (j.p === p || j.silent || j.d === i.d) continue;
@@ -259,7 +260,7 @@ export function ospf(net, v = 4) {
         if (i.dr === i) st.set(N, nets(i).map(x => ({ ...x, c: 0 })));
         for (const x of i.ads.slice(v === 4 ? 1 : 99)) S.push({ d: F.net(x.a, x.l), l: x.l, c: i.cost });
       } else {
-        for (const n of full) g.get(me).push({ to: id(n.j.p), c: i.cost, nh: { ip: P2P(i.r) ? null : n.j.me, rif: i.r } });
+        for (const n of full) g.get(me).push({ to: id(n.j.p), c: i.cost, nh: { ip: P2P(i.r) && !mgre(i.r) ? null : n.j.me, rif: i.r } });
         for (const x of i.ads) S.push(i.type === 'p2mp' && v === 4 ? { d: x.a, l: 32, c: 0 } : { d: F.net(x.a, x.l), l: x.l, c: i.cost });
       }
     }
@@ -384,8 +385,7 @@ export function isis(net, v = 4) {
   const at = new Map(); for (const p of procs) for (const i of p.ifs) at.set(i.r, i);
   for (const p of procs) for (const i of p.ifs) {
     if (i.r.kind === 'loop' || i.silent) continue;
-    const tp = i.r.kind === 'tunnel' ? tunnelPeer(net, i.d, i.r) : null;
-    for (const h of i.r.kind === 'tunnel' ? (tp ? [{ rif: tp.r }] : []) : flood(net, i.r).recv) {
+    for (const h of i.r.kind === 'tunnel' ? tunnelPeers(net, i.d, i.r).map(t => ({ rif: t.r })) : flood(net, i.r).recv) {
       const j = at.get(h.rif); if (!j || j.d === i.d || j.silent || j.p.sys === p.sys || i.p2p !== j.p2p) continue;
       if (v === 4 && !P2P(i.r) && !same4(i.r.ip[0].a, j.r.ip[0].a, i.r.ip[0].l)) continue;
       if (JSON.stringify(get(i.r.node, 'isis authentication-mode')?.k ?? null) !== JSON.stringify(get(j.r.node, 'isis authentication-mode')?.k ?? null)) continue;
@@ -443,8 +443,7 @@ export function rip(net, v = 4) {
   const at = new Map(); for (const p of procs) for (const i of p.ifs) at.set(i.r, i);
   for (const p of procs) for (const i of p.ifs) {
     i.nbr = []; if (i.r.kind === 'loop' || i.silent) continue;
-    const tp = i.r.kind === 'tunnel' ? tunnelPeer(net, i.d, i.r) : null;
-    for (const h of i.r.kind === 'tunnel' ? (tp ? [{ rif: tp.r }] : []) : flood(net, i.r).recv) {
+    for (const h of i.r.kind === 'tunnel' ? tunnelPeers(net, i.d, i.r).map(t => ({ rif: t.r })) : flood(net, i.r).recv) {
       const j = at.get(h.rif); if (!j || j.d === i.d || j.noin || i.auth !== j.auth) continue;
       const tx = i.iv || 1; if (v === 4 && j.iv && j.iv !== tx) continue;
       if (v === 4 && !P2P(i.r) && !same4(i.me, j.me, i.r.ip[0].l)) continue;
@@ -473,7 +472,7 @@ export function rip(net, v = 4) {
       for (const [key, r] of adv) {
         const m = Math.min(16, r.m + i.mo + j.mi); if (m >= 16) continue;
         if (list(j.p.node, 'filter-policy import').some(f => (!f.if || f.if === j.r.name) && !filterOut(j.d, f, r))) continue;
-        const o = j.p.tab.get(key), nh = { ip: P2P(j.r) ? null : i.me, rif: j.r };
+        const o = j.p.tab.get(key), nh = { ip: P2P(j.r) && !mgre(j.r) ? null : i.me, rif: j.r };
         if (!o || m < o.m) { if (o?.own) continue; j.p.tab.set(key, { d: r.d, l: r.l, m, nh: [nh], tag: r.tag }); ch = true; }
         else if (m === o.m && !o.own && !o.nh.some(x => x.ip === nh.ip && x.rif === nh.rif)) { o.nh.push(nh); ch = true; }
       }

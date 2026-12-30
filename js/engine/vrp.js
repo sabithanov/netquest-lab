@@ -8,8 +8,11 @@ export const HELP = {};
 const CFG = Symbol('cfg');
 
 // views: 'user', 'sys', 'if' ... ; 'any' = everywhere, 'cfg' = every configuration view
+// the commands of a view by their first keyword
+const IDX = new Map();
+function index(k) { const l = BYVIEW.get(k) || [], x = IDX.get(k); if (x && x.n === l.length) return x; const y = { n: l.length, by: new Map(), any: [] }; for (const c of l) if (c.w) for (const w of new Set(c.w.a)) (y.by.get(w) || y.by.set(w, []).get(w)).push(c); else y.any.push(c); IDX.set(k, y); return y; }
 export function def(views, pattern, f, o = {}) {
-  const c = { p: pattern, nfa: compile(pattern), f, v: views.split(' '), ...o }; CMDS.push(c); c.w = heads(c.nfa);
+  const c = { p: pattern, nfa: compile(pattern), f, v: views.split(' '), i: CMDS.length, ...o }; CMDS.push(c); c.w = heads(c.nfa);
   for (const v of c.v) (BYVIEW.get(v) || BYVIEW.set(v, []).get(v)).push(c);
   return c;
 }
@@ -100,19 +103,20 @@ export class Vrp {
 
   // ---- the commands that fit the current view (then those of the system view, as VRP does)
   avail(k = this.view.k, w0 = null) {
-    let l = [...(BYVIEW.get(k) || []), ...(BYVIEW.get('any') || []), ...(k !== 'user' ? BYVIEW.get('cfg') || [] : [])]; if (w0) l = l.filter(c => !c.w || c.w.a.some(x => x.startsWith(w0)));
+    const V = [k, 'any', ...(k !== 'user' ? ['cfg'] : [])]; let l; if (w0) { const S = new Set(); for (const v of V) { const x = index(v); for (const [w, m] of x.by) if (w.startsWith(w0)) for (const c of m) S.add(c); for (const c of x.any) S.add(c); } l = [...S]; } else l = V.flatMap(v => BYVIEW.get(v) || []);
     return l.filter(c => (!c.when || c.when(this)) && (!c.os || c.os.includes(this.d.m.os)));
   }
   find(w, k) {
-    const hits = []; let at = -1, err = 'unr'; const rank = { unr: 0, many: 1, inc: 2, par: 3 };
+    const hits = []; let at = -1, err = 'unr', inc = { ex: -1 }; const rank = { unr: 0, many: 1, inc: 2, par: 3 };
     const w0 = w[0].toLowerCase(), w1 = w[1]?.toLowerCase();
     for (const c of this.avail(k, w0)) {
       if (c.w?.b && w1 !== undefined && !c.w.b.some(x => x.startsWith(w1))) { if (at < 1) at = 1; continue; }
       const r = match(c, w, this);
       for (const x of r.done) hits.push({ c, ...x });
-      if (!r.done.length && (r.fail.at > at || (r.fail.at === at && rank[r.fail.err] > rank[err]))) { at = r.fail.at; err = r.fail.err; }
+      if (!r.done.length && (r.fail.ex > inc.ex || (r.fail.ex === inc.ex && r.fail.xat > inc.xat))) inc = r.fail; if (!r.done.length && (r.fail.at > at || (r.fail.at === at && rank[r.fail.err] > rank[err]))) { at = r.fail.at; err = r.fail.err; }
     }
     if (!hits.length) return { at: Math.max(0, at), err };
+    if (inc.ex > Math.max(...hits.map(h => h.ex))) return { at: inc.xat, err: inc.xerr }; // "display ip" is not "display ip-link"
     const mx = Math.max(...hits.map(h => h.score)), top = hits.filter(h => h.score === mx), t0 = top[0].canon.join(' ');
     if (top.length > 1 && top.some(h => h.canon.join(' ') !== t0)) { const i = top[0].canon.findIndex((x, q) => top.some(h => h.canon[q] !== x)); return { at: Math.min(i, w.length - 1), err: 'amb' }; }
     return { hit: top[0] };
@@ -177,7 +181,7 @@ export class Vrp {
     const m = /^([A-Za-z-]+|10GE|40GE|100GE)(\d[\d/.:]*)?$/.exec(a); let t, n, used = 1; if (!m) return null; t = m[1].toLowerCase(); n = m[2];
     if (n === undefined) { if (b && /^\d[\d/.:]*$/.test(b)) { n = b; used = 2; } else return null; }
     const d = this.d, k = d.kind, pre = (full, min = 1) => t.length >= min && full.startsWith(t), ok = name => ({ name, used }), int = /^\d+$/.test(n) ? +n : null;
-    if (pre('vlanif') && int !== null) return ['switch', 'ac'].includes(k) || d.ports.some(p => p.l2) ? (int >= 1 && int <= 4094 ? ok('Vlanif' + int) : null) : null;
+    if (pre('vlanif') && int !== null) return ['switch', 'ac'].includes(k) || d.ports.some(p => p.l2) || d.m.os === 'ar' ? (int >= 1 && int <= 4094 ? ok('Vlanif' + int) : null) : null;
     if (d.m.os === 'ce' && pre('vbdif', 2) && int !== null) return int >= 1 && int <= 16777215 ? ok('Vbdif' + int) : null; if (d.m.os === 'ce' && pre('nve') && int === 1) return ok('Nve1');
     if (pre('loopback', 2) && int !== null) return int <= 1023 ? ok('LoopBack' + int) : null;
     if (pre('null') && int === 0) return ok('NULL0');

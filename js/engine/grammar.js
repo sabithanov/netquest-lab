@@ -125,32 +125,32 @@ export function takeParam(g, words, i, limit, ctx) {
 
 // all complete readings of words, or the place where the line stops making sense
 export function match(cmd, words, ctx) {
-  const nfa = cmd.nfa, n = words.length, done = [], fail = { at: -1, err: null };
+  const nfa = cmd.nfa, n = words.length, done = [], fail = { at: -1, err: null, ex: -1 };
   const rank = { unr: 0, many: 1, inc: 2, par: 3 };
-  const bad = (at, err) => { if (at > fail.at || (at === fail.at && rank[err] > rank[fail.err])) { fail.at = at; fail.err = err; } };
-  function walk(s, i, args, score, canon) {
+  const bad = (at, err, ex = 0) => { if (ex > fail.ex || (ex === fail.ex && at > fail.xat)) { fail.ex = ex; fail.xat = at; fail.xerr = err; } if (at > fail.at || (at === fail.at && rank[err] > rank[fail.err])) { fail.at = at; fail.err = err; } };
+  function walk(s, i, args, score, canon, ex) {
     const { edges, end } = closure(nfa, s);
-    if (i === n) { if (end) done.push({ args, score, canon }); else bad(n, 'inc'); return; }
-    if (end && !edges.length) { bad(i, 'many'); return; }
+    if (i === n) { if (end) done.push({ args, score, canon, ex }); else bad(n, 'inc', ex); return; }
+    if (end && !edges.length) { bad(i, 'many', ex); return; }
     let hitExact = false; const lw = words[i].toLowerCase();
     for (const g of edges) if (g.lit !== undefined && g.ll === lw) hitExact = true;
     let any = false, sawPar = false;
     for (const g of edges) {
       if (g.lit !== undefined) {
         if (hitExact ? g.ll !== lw : !g.ll.startsWith(lw)) continue;
-        any = true; walk(g.to, i + 1, { ...args, [g.lit]: true }, score + (hitExact ? 4 : 3), canon.concat(g.lit));
+        any = true; walk(g.to, i + 1, { ...args, [g.lit]: true }, score + (hitExact ? 4 : 3), canon.concat(g.lit), ex + (hitExact ? 1 : 0));
       } else {
         if (hitExact) continue;
         sawPar = true;
         const r = takeParam(g, words, i, n, ctx); if (!r) continue;
         any = true;
         const na = { ...args }; if (g.par in na && g.type !== 'if') { (na.$more ??= {}); na.$more = { ...na.$more, [g.par]: [...(na.$more[g.par] || [na[g.par]]), r[0]] }; } na[g.par] = r[0];
-        walk(g.to, i + r[1], na, score + (g.type === 'word' || g.type === 'text' ? 1 : 2.5), canon.concat(r[2]));
+        walk(g.to, i + r[1], na, score + (g.type === 'word' || g.type === 'text' ? 1 : 2.5), canon.concat(r[2]), ex);
       }
     }
-    if (!any) bad(i, sawPar ? 'par' : end ? 'many' : 'unr');
+    if (!any) bad(i, sawPar ? 'par' : end ? 'many' : 'unr', ex);
   }
-  walk(nfa.s, 0, {}, 0, []);
+  walk(nfa.s, 0, {}, 0, [], 0);
   return { done, fail };
 }
 

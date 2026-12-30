@@ -9,7 +9,7 @@ import { poolState, wlanOf, encap } from './services.js';
 import { MODELS } from './catalog.js';
 
 const P = (t, n) => String(t ?? '').padEnd(n), L = (t, n) => String(t ?? '').padStart(n), line = (n, c = '-') => c.repeat(n);
-const L2DEV = s => ['switch', 'ac'].includes(s.d.kind) || s.d.ports.some(p => p.l2), FW = s => !!s.d.m.fw, U6 = s => s.d.m.os === 'usg6', AC = s => s.d.kind === 'ac', AR = s => s.d.m.os === 'ar';
+const L2DEV = s => ['switch', 'ac'].includes(s.d.kind) || s.d.ports.some(p => p.l2) || s.d.m.os === 'ar', FW = s => !!s.d.m.fw, U6 = s => s.d.m.os === 'usg6', AC = s => s.d.kind === 'ac', AR = s => s.d.m.os === 'ar';
 const D = (p, f, o = {}) => def('any', 'display ' + p, (s, a, t) => { s.net.sync(); return f(s, a, t); }, o);
 export const hms = t => { t = Math.max(0, Math.floor(t)); return [t / 3600, t / 60 % 60, t % 60].map(x => String(Math.floor(x)).padStart(2, '0')).join(':'); };
 export const ifShort = (s, r) => (AR(s) || s.d.m.fw || s.d.m.os === 'ne' ? r.name : r.kind === 'loop' || r.kind === 'vlanif' || r.kind === 'trunk' ? r.name : r.name);

@@ -2,7 +2,7 @@
 import { MODELS, ALIAS, portsOf, cableFor, hasCli } from './catalog.js';
 import { copy, put, child, has, get, kids, configText } from './config.js';
 import { buildIfs, spanningTree, peer, loops } from './l2.js';
-import { directRoutes, staticRoutes, select, ospf, isis, rip, nqaUp, bfdUp } from './routing.js';
+import { directRoutes, staticRoutes, select, ospf, isis, rip, nqaUp, bfdUp, ipLinkUp } from './routing.js';
 import { bgp, vpnPath } from './bgp.js';
 import { mcast } from './mcast.js';
 import { hrp } from './ha.js';
@@ -114,7 +114,7 @@ export class Net {
     for (let k = 0; k < 5; k++) { buildIfs(this); if (!spanningTree(this)) break; }
     this.fcache.clear();
     for (const d of this.devices) { d.fib = null; d.act = []; d.vrf = new Map(); d.tunnelStas = []; }
-    pppLinks(this); this.nqaUp = (d, id) => nqaUp(this, d, id); this.bfdUp = (d, id) => bfdUp(this, d, id);
+    pppLinks(this); this.nqaUp = (d, id) => nqaUp(this, d, id); this.bfdUp = (d, id) => bfdUp(this, d, id); this.ipLinkUp = (d, id) => ipLinkUp(this, d, id);
     let prev = '', wl = '', vx = '';
     for (let k = 0; k < 12; k++) {
       const v2 = vxlan(this); if (v2 !== vx) { vx = v2; this.fcache.clear(); }

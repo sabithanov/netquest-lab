@@ -67,13 +67,14 @@ export function filtered(r, dir, p, v) {
 export const isFw = d => !!d.m.fw;
 export const zoneOf = (d, r) => (r === 'local' ? 'local' : kids(d.cfg, 'zone').find(z => has(z, 'add interface ' + (r.parent?.kind === 'phy' && !kids(d.cfg, 'zone').some(q => has(q, 'add interface ' + r.name)) ? r.parent.name : r.name)))?.id || null);
 export const zonePri = (d, z) => ({ local: 100, trust: 85, dmz: 50, untrust: 5 }[z] ?? get(d.cfg.s['zone ' + z], 'set priority')?.v ?? 0);
-const inAddr = (d, list_, a) => !list_.length || list_.some(x => x.any || (x.set ? (d.cfg.s['addrset ' + x.set] ? inAddr(d, list(d.cfg.s['addrset ' + x.set], 'address '), a) : false) : same4(x.ip, a, x.l)));
+const inAddr = (d, list_, a) => !list_.length || list_.some(x => x.any || (x.set ? (d.cfg.s['addrset ' + x.set] ? list(d.cfg.s['addrset ' + x.set], 'address ').length > 0 && inAddr(d, list(d.cfg.s['addrset ' + x.set], 'address '), a) : false) : x.r1 !== undefined ? a >= x.r1 && a <= x.r2 : same4(x.ip, a, x.l)));
 const SVC = { http: ['tcp', 80], https: ['tcp', 443], ftp: ['tcp', 21], telnet: ['tcp', 23], ssh: ['tcp', 22], dns: ['udp', 53], icmp: ['icmp'], ping: ['icmp'], tftp: ['udp', 69], ntp: ['udp', 123], snmp: ['udp', 161], ospf: ['ospf'], gre: ['gre'], esp: ['esp'], ah: ['ah'], ike: ['udp', 500], bgp: ['tcp', 179], tcp: ['tcp'], udp: ['udp'] };
-const svcOk = (l, p) => !l.length || l.some(s => s.any || (SVC[s.v] ? SVC[s.v][0] === p.proto && (SVC[s.v][1] === undefined || SVC[s.v][1] === p.dp) : s.proto === p.proto && (!s.lo || (p.dp >= s.lo && p.dp <= s.hi))));
+const svcOk = (l, p, d, dep = 0) => !l.length || l.some(s => s.any || (d && dep < 4 && d.cfg.s['svcset ' + s.v] ? list(d.cfg.s['svcset ' + s.v], 'service ').length > 0 && svcOk(list(d.cfg.s['svcset ' + s.v], 'service '), p, d, dep + 1) : (SVC[s.v] ? SVC[s.v][0] === p.proto && (SVC[s.v][1] === undefined || SVC[s.v][1] === p.dp) : s.proto === p.proto && (!s.lo || (p.dp >= s.lo && p.dp <= s.hi)) && (!s.slo || (p.sp >= s.slo && p.sp <= s.shi)))));
 export function polMatch(d, n, zi, zo, p) {
   const zs = list(n, 'source-zone '), zd = list(n, 'destination-zone ');
-  return !has(n, 'disable') && (!zs.length || zs.some(x => x.v === zi || x.v === 'any')) && (!zd.length || zd.some(x => x.v === zo || x.v === 'any'))
-    && inAddr(d, list(n, 'source-address '), p.src) && inAddr(d, list(n, 'destination-address '), p.dst) && svcOk(list(n, 'service '), p);
+  const tr = get(n, 'time-range'), xs = list(n, 'source-address-exclude '), xd = list(n, 'destination-address-exclude ');
+  return !has(n, 'disable') && (!tr || timeActive(d, tr.v)) && !(xs.length && inAddr(d, xs, p.src)) && !(xd.length && inAddr(d, xd, p.dst)) && (!zs.length || zs.some(x => x.v === zi || x.v === 'any')) && (!zd.length || zd.some(x => x.v === zo || x.v === 'any'))
+    && inAddr(d, list(n, 'source-address '), p.src) && inAddr(d, list(n, 'destination-address '), p.dst) && svcOk(list(n, 'service '), p, d);
 }
 const skey = p => `${p.proto}|${p.src}|${p.dst}|${p.sp}|${p.dp}`, rkey = p => `${p.proto}|${p.dst}|${p.src}|${p.dp}|${p.sp}`;
 function fwPass(net, d, ri, ro, p) {
@@ -106,17 +107,25 @@ function fwPass(net, d, ri, ro, p) {
   return 'default deny';
 }
 
+// the AR routers: zones on interfaces, "firewall interzone", packet filters
+const arZone = (d, r) => get(r?.node, 'zone')?.v ?? get(r?.parent?.node, 'zone')?.v ?? null;
+function arFw(net, d, ri, ro, p) {
+  const zi = arZone(d, ri), zo = arZone(d, ro); if (!zi || !zo || zi === zo || typeof p.src === 'bigint') return null; const [a, b] = [zi, zo].sort(), iz = d.cfg.s[`interzone ${a} ${b}`]; if (!iz || !has(iz, 'firewall enable')) return null;
+  const now = net.now(), s = d.rt.fws; for (const [k, x] of s) if (x.exp < now) s.delete(k); if (p.np || s.has(rkey(p)) || s.has(skey(p))) return null; const pr = z => get(d.cfg.s['zone ' + z], 'priority')?.v ?? 0, dir = pr(zi) > pr(zo) ? 'outbound' : 'inbound', f = get(iz, 'packet-filter ' + dir), v = f ? acl(d, f.acl, p) : null, df = get(iz, 'packet-filter default ' + dir)?.v ?? (dir === 'outbound' ? 'permit' : 'deny');
+  if ((v ?? df) !== 'permit') return `interzone ${zi} ${zo}`; s.set(skey(p), { ...p, zi, zo, exp: now + (p.proto === 'icmp' ? 20 : 600), t: now }); return null;
+}
+
 // ------------------------------------------------------------------ NAT
 export function natGlobals(d, r) {
   const s = new Set(); if (!r.node) return s;
   for (const x of list(r.node, 'nat server ')) if (x.g) s.add(x.g);
   for (const x of list(r.node, 'nat static ')) s.add(x.g);
-  for (const x of list(d.cfg, 'nat server ')) if (x.g) s.add(x.g);
+  for (const x of list(d.cfg, 'nat server ')) if (x.g) s.add(x.g); if (has(r.node, 'nat static-enable')) for (const x of list(d.cfg, 'nat static-port ')) if (x.g) s.add(x.g);
   for (const o of [...list(r.node, 'nat outbound '), ...kids(d.cfg.s['natpolicy 1'], 'natrule').map(n => get(n, 'action')).filter(Boolean)]) if (o.grp !== undefined) { const g = natPool(d, o.grp); if (g) for (let a = g.a; a <= g.b && a - g.a < 256; a++) s.add(a); }
   return s;
 }
 export const natPool = (d, id) => { const g = get(d.cfg, 'nat address-group ' + id); if (g) return g; const n = d.cfg.s['natgroup ' + id], x = n && list(n, 'section ')[0]; return x ? { ...x, nopat: get(n, 'mode')?.v === 'no-pat global' } : null; };
-const statics = (d, r) => [...list(r.node, 'nat server '), ...list(r.node, 'nat static '), ...list(d.cfg, 'nat server ')].map(x => ({ ...x, g: x.g ?? r.ip[0]?.a }));
+const statics = (d, r) => [...list(r.node, 'nat server '), ...list(r.node, 'nat static '), ...list(d.cfg, 'nat server '), ...(has(r.node, 'nat static-enable') ? list(d.cfg, 'nat static-port ') : [])].map(x => ({ ...x, g: x.g ?? r.ip[0]?.a }));
 function natOut(net, d, r, p) {
   if (!r.node || !r.ip.length || typeof p.src === 'bigint') return null;
   const now = net.now();
@@ -158,16 +167,30 @@ function natIn(net, d, r, p) {
 }
 
 // ------------------------------------------------------------------ tunnels
-export const autoTun = r => ['6to4', 'isatap'].includes(get(r.node, 'tunnel-protocol')?.v);
+export const mgre = r => r.kind === 'tunnel' && !!r.node && !!get(r.node, 'tunnel-protocol')?.multi;
+export const autoTun = r => ['6to4', 'isatap'].includes(get(r.node, 'tunnel-protocol')?.v) || mgre(r);
 // automatic tunnels find the far end in the IPv6 address: 2002:a.b.c.d::/48 or ...:0:5efe:a.b.c.d
 const inside = (pr, a) => (typeof a !== 'bigint' ? undefined : pr === '6to4' ? (a >> 112n === 0x2002n ? Number((a >> 80n) & 0xffffffffn) : undefined) : ((a >> 32n) & 0xffffffffn) === 0x5efen || ((a >> 32n) & 0xffffffffn) === 0x02005efen ? Number(a & 0xffffffffn) : undefined);
 export function tunnelEnds(d, r, to) {
-  const s = get(r.node, 'source'), t = get(r.node, 'destination'), pr = get(r.node, 'tunnel-protocol')?.v, au = ['6to4', 'isatap'].includes(pr);
+  const s = get(r.node, 'source'), t = get(r.node, 'destination'), pr = get(r.node, 'tunnel-protocol')?.v, au = ['6to4', 'isatap'].includes(pr) || mgre(r);
   if (!s || (!t && !au) || !pr || pr === 'none' || pr === 'mpls te') return null;
   let src = s.ip; if (s.if) { const i = d.ifs.get(s.if); src = i?.up ? (pr === 'ipv4-ipv6' ? i.ip6.find(x => !x.ll)?.a : i.ip[0]?.a) : undefined; }
-  return src === undefined ? null : { src, dst: au ? inside(pr, to) : t.ip, pr, key: get(r.node, 'gre key')?.v ?? null };
+  return src === undefined ? null : { src, dst: mgre(r) ? nhrp(d, r, to) : au ? inside(pr, to) : t.ip, pr, key: get(r.node, 'gre key')?.v ?? null };
+}
+// NHRP: static entries, spokes registered at this hub, and for a spoke the addresses its hub knows
+const nets = { n: null }; export const setNet = n => { nets.n = n; };
+const srcIp = (d, r) => { const s = get(r.node, 'source'); if (!s) return undefined; if (s.if) { const i = d.ifs.get(s.if); return i?.up ? i.ip[0]?.a : undefined; } return s.ip; };
+const regs = (d, r) => { const me = srcIp(d, r), out = []; if (me === undefined || !nets.n) return out; for (const o of nets.n.devices) if (o !== d && o.cfg && o.ifs && nets.n.running(o)) for (const q of o.ifs.values()) if (mgre(q) && q.admin && list(q.node, 'nhrp entry ').some(e => e.nbma === me && e.reg && r.ip.some(x => x.a === e.ip)) && (get(q.node, 'nhrp authentication')?.x ?? '') === (get(r.node, 'nhrp authentication')?.x ?? '')) { const a = srcIp(o, q); if (a !== undefined && lookup(o, me)) out.push({ ip: q.ip[0]?.a, nbma: a, o, q }); } return out; };
+export function nhrp(d, r, to, dep = 0) {
+  if (typeof to !== 'number') return undefined; const e = list(r.node, 'nhrp entry ').find(x => x.ip === to); if (e) return e.nbma; const g = regs(d, r).find(x => x.ip === to); if (g) return g.nbma; if (dep) return undefined;
+  for (const h of list(r.node, 'nhrp entry ')) { const o = nets.n?.owner(h.nbma), q = o?.ifs && [...o.ifs.values()].find(x => mgre(x) && x.ip.some(y => y.a === h.ip)); if (q) { const a = nhrp(o, q, to, 1); if (a !== undefined) return a; } } return undefined;
+}
+// everybody the routing protocols hear on a tunnel
+export function tunnelPeers(net, d, r) {
+  setNet(net); if (!mgre(r)) { const t = tunnelPeer(net, d, r); return t ? [t] : []; } const out = regs(d, r).map(x => ({ d: x.o, r: x.q })); for (const e of list(r.node, 'nhrp entry ')) { const o = net.owner(e.nbma), q = o?.ifs && [...o.ifs.values()].find(x => mgre(x) && x.ip.some(y => y.a === e.ip)); if (q && regs(o, q).some(x => x.o === d)) out.push({ d: o, r: q }); } return out.filter(x => x.r.up);
 }
 export function tunnelPeer(net, d, r, to) {
+  setNet(net);
   const e = tunnelEnds(d, r, to); if (!e || e.dst === undefined) return null;
   for (const o of net.devices) if (o.cfg && net.running(o)) for (const q of o.ifs.values()) {
     if (q.kind !== 'tunnel' || !q.admin || o === d) continue;
@@ -343,6 +366,7 @@ function walk(net, dev, p0, o) {
     }
     if (typeof p.dst === 'number' && ro.ip.some(x => x.l < 31 && !P2P(ro) && (p.dst === bcast4(x.a, x.l) || (p.dst === net4(x.a, x.l) && x.l < 31)))) return end('bcast');
     if (isFw(d)) { p.zi = ri ? zoneOf(d, ri) : 'local'; p.zo = zoneOf(d, ro); const w = fwPass(net, d, ri || 'local', ro, p); if (w) return end('fw', { by: w }); }
+    if (ri && d.m.os === 'ar') { const w = arFw(net, d, ri, ro, p); if (w) return end('fw', { by: w }); }
     if (!local) { const w = filtered(ro, 'outbound', p); if (w) return end('filter', { by: w, port: ro.name }); }
     if (d.cfg) { const w = natOut(net, d, ro, p); if (w) return end(w); }
     // IPsec policy on the way out

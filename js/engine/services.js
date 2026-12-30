@@ -183,7 +183,7 @@ export function owners(net) {
 }
 export function trackDown(net, d, t) {
   if (t.if) { const r = d.ifs.get(t.if); return !r || !(r.l2 || !r.ip.length ? r.up : r.up); }
-  if (t.nqa) return !net.nqaUp(d, t.nqa); if (t.bfd) return !net.bfdUp(d, t.bfd);
+  if (t.nqa) return !net.nqaUp(d, t.nqa); if (t.ipl) return !net.ipLinkUp(d, t.ipl); if (t.bfd) return !net.bfdUp(d, t.bfd);
   return false;
 }
 export function vrrp(net) {
@@ -212,13 +212,14 @@ export function apEntry(ac, ap) {
   const w = wlanOf(ac); if (!w) return null; const no = get(w, 'ap auth-mode')?.v === 'no-auth';
   return kids(w, 'apid').find(n => parseMac(n.mac || '') === ap.mac || (n.sn && n.sn === ap.sn)) || (no ? 'noauth' : null);
 }
+const poolVlan = (ac, p) => (p ? get(ac.cfg.s['vlanpool ' + p], 'vlan')?.l?.[0] : undefined);
 export function vapsOf(ac, entry) {                                             // [{ ssid, vlan, mode, sec, key, radio, wid, hide }]
   const w = wlanOf(ac), g = prof(w, 'apgroup', (entry !== 'noauth' && get(entry, 'ap-group')?.v) || 'default'), out = [];
   const src = [...list(g, 'vap-profile '), ...(entry !== 'noauth' ? list(entry, 'vap-profile ') : [])];
   for (const v of src) {
     const p = prof(w, 'vapprof', v.name); if (!p) continue;
     const s = prof(w, 'ssidprof', get(p, 'ssid-profile')?.v ?? 'default'), c = prof(w, 'secprof', get(p, 'security-profile')?.v ?? 'default'), k = get(c, 'security');
-    for (const ra of v.radio === 'all' ? [0, 1] : [v.radio]) out.push({ ssid: get(s, 'ssid')?.v ?? 'HUAWEI-WLAN', vlan: get(p, 'service-vlan')?.v ?? 1, mode: get(p, 'forward-mode')?.v === 'tunnel' ? 'tunnel' : 'direct', sec: k?.sec || 'open', key: k?.key ?? null, radio: ra, wid: v.wid, hide: has(s, 'ssid-hide enable'), prof: v.name, iso: false });
+    for (const ra of v.radio === 'all' ? [0, 1] : [v.radio]) out.push({ ssid: get(s, 'ssid')?.v ?? 'HUAWEI-WLAN', vlan: get(p, 'service-vlan')?.v ?? poolVlan(ac, get(p, 'service-vlan')?.p) ?? 1, mode: get(p, 'forward-mode')?.v === 'tunnel' ? 'tunnel' : 'direct', sec: k?.sec || 'open', key: k?.key ?? null, radio: ra, wid: v.wid, hide: has(s, 'ssid-hide enable'), prof: v.name, iso: false });
   }
   return out;
 }
@@ -237,7 +238,7 @@ export function wlan(net) {
     if (!ac) for (const h of flood(net, nic).recv) if (acs.includes(h.rif.dev) && h.rif.ip.some(x => ifs(h.rif.dev).includes(x.a))) { ac = h.rif.dev; break; }
     if (!ac) { ap.state = 'noac'; continue; }
     const e = apEntry(ac, ap); if (!e) { ap.state = 'unauth'; ac.apst.set(ap.id, { ap, st: 'unauth' }); continue; }
-    ap.state = 'normal'; ap.ac = ac; ap.entry = e; ac.apst.set(ap.id, { ap, st: 'nor', ip: l.ip, e }); ap.vaps = vapsOf(ac, e);
+    ap.state = 'normal'; ap.ac = ac; ap.entry = e; ac.apst.set(ap.id, { ap, st: 'nor', ip: l.ip, e }); const off = [ac.cfg.s['wlan 1']?.s['apgroup ' + ((e !== 'noauth' && get(e, 'ap-group')?.v) || 'default')], e !== 'noauth' ? e : null].flatMap(n => (n ? kids(n, 'radio') : [])).filter(n => has(n, 'radio disable')).map(n => +n.id); ap.vaps = vapsOf(ac, e).filter(v => !off.includes(v.radio));
   }
   for (const d of net.devices) if (d.kind === 'host' && d.m.wireless) {
     const nic = d.ifs.get('WLAN0'); const before = nic.sta; nic.sta = null; nic.up = false; d.assoc = null; if (!net.running(d) || !d.host.ssid) { d.wifi = d.host.ssid ? 'off' : 'none'; continue; }
@@ -246,6 +247,7 @@ export function wlan(net) {
       if (d.host.ap && d.host.ap !== a.id) continue;
       const v = a.vaps.find(x => x.ssid === d.host.ssid && (d.host.radio === undefined || x.radio === d.host.radio)); if (!v) continue;
       if (v.sec !== 'open' && v.key !== (d.host.key || '')) { st = 'key'; continue; }
+      const w = a.ac && a.ac.cfg.s['wlan 1'], vp = w?.s['vapprof ' + v.prof], bl = vp && w.s['blackl ' + get(vp, 'sta-blacklist-profile')?.v], wl2 = vp && w.s['whitel ' + get(vp, 'sta-whitelist-profile')?.v]; if ((bl && has(bl, 'sta-mac ' + nic.mac)) || (wl2 && !has(wl2, 'sta-mac ' + nic.mac))) { st = 'black'; continue; }
       const s = { dev: d, nic, ap: a, vlan: v.vlan, mode: v.mode, ac: a.ac, ssid: v.ssid, radio: v.radio, v }; nic.sta = s; nic.up = true; d.assoc = s; a.stas.push(s); if (v.mode === 'tunnel' && a.ac) (a.ac.tunnelStas ??= []).push(s); st = 'ok'; break;
     }
     d.wifi = st; void before;

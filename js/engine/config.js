@@ -21,11 +21,11 @@ export const drop = (n, kind, id) => { const key = kind + ' ' + id; if (!n.s[key
 // ---- printing: the order of the blocks and of the lines inside a block, as VRP prints them
 const ROOT = [
   'sysname', 'undo info', 'info-center', 'ipv6', 'vlan batch', 'dfs', 'stp', 'clock', 'cluster', 'ntdp', 'ndp', 'lldp', 'drop', 'undo telnet', 'telnet', 'dhcp', 'dialer-rule', 'diffserv',
-  'set', 'ftp', 'http', 'snmp', 'nqa', 'bfd', 'port-security', 'traffic-filter', 'mac-address', 'router', 'mpls lsr-id', 'firewall', 'nat address-group', 'nat',
+  'set', 'ftp', 'http', 'snmp', 'nqa', 'bfd', 'port-security', 'traffic-filter', 'mac-address', 'router', 'mpls lsr-id', 'firewall', 'nat address-group', 'nat', 'ip-link',
 ];
 const BLOCK = [
   'dsdom', 'vlan', 'region', 'vpn', 'mpls', 'mplsldp', 'ldprem', 'tnlpolicy', 'radius', 'hwtacacs', 'timerange', 'acl6', 'acl', 'maptbl', 'qprof', 'classifier', 'behavior', 'tpolicy', 'dropprofile', 'ipsecprop', 'ikeprop', 'ikepeer', 'ipsecpol', 'pool', 'pool6', 'aaa',
-  'pbr', 'keychain', 'pki', 'l2tpg', 'slg', 'mlg', 'rrpp', 'erps', 'mcast', 'pim', 'bd', 'evpn', 'zoneblk', 'if:Vlanif', 'if:Vbdif', 'if:MEth', 'if:Eth-Trunk', 'if:Dialer', 'if:Virtual-Template', 'if:Ethernet', 'if:GE', 'if:GigabitEthernet', 'if:XGigabitEthernet', 'if:Serial', 'if:WLAN',
+  'pbr', 'keychain', 'pki', 'l2tpg', 'slg', 'mlg', 'rrpp', 'erps', 'mcast', 'pim', 'bd', 'evpn', 'svcset', 'iplink', 'vlanpool', 'zoneblk', 'arzone', 'interzone',  'if:Vlanif', 'if:Vbdif', 'if:MEth', 'if:Eth-Trunk', 'if:Dialer', 'if:Virtual-Template', 'if:Ethernet', 'if:GE', 'if:GigabitEthernet', 'if:XGigabitEthernet', 'if:Serial', 'if:WLAN',
   'if:Nve', 'if:NULL', 'if:LoopBack', 'if:Tunnel', 'zone', 'bfds', 'nqa', 'bgp', 'ospf', 'ospfv3', 'isis', 'rip', 'ripng', 'routepol', 'tail', 'secpolicy', 'natpolicy', 'uicon', 'uivty', 'wlan',
 ];
 // lines that VRP prints after the blocks (static routes, filters, SSH, NTP)
