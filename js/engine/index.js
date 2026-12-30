@@ -20,3 +20,4 @@ export { inRange, http, resolve, RANGE, dhcp } from './services.js';
 export { peer, loops, linkType, pvidOf } from './l2.js';
 export { get, has, kids, list, put, configText } from './config.js';
 export { zoneOf } from './l3.js';
+export * as TASK from './task.js';

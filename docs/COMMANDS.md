@@ -1,12 +1,12 @@
-# Поддерживаемые команды
+# Supported commands
 
-Файл создаёт `node tools/docs.mjs` из таблиц движка. Всего форм команд: 2675. Из них 1503 действуют в модели, 1172 только сохраняются в конфигурации.
+This file is made by `node tools/docs.mjs` from the tables of the engine. There are 2675 command forms: 1503 work in the model, 1172 are only kept in the configuration.
 
-Как читать: `[ ... ]` можно не писать, `{ a | b }` выбирают одно, `<...>` заменяют своим значением. Любое слово можно сократить, пока оно однозначно. Почти каждую команду настройки снимает `undo`.
+How to read it: `[ ... ]` may be left out, `{ a | b }` means one of them, `<...>` is replaced by your own value. Any word may be shortened while it stays clear. `undo` removes almost every setting.
 
-Звёздочкой отмечены команды, которые записываются в конфигурацию, но на работу сети не влияют. Терминал сам сообщает об этом.
+An asterisk marks commands that are written into the configuration but do not change the work of the network. The terminal says so itself.
 
-## Просмотр и проверка (в любом режиме) (312)
+## Display and test (in any view) (312)
 
 ```text
   display [wlan] ap-group {all|name <name>}
@@ -323,7 +323,7 @@
   undo screen-length temporary
 ```
 
-## Пользовательский режим <...> (58)
+## User view <...> (58)
 
 ```text
 * arp-ping {ip <ip> [interface <interface>]|mac <mac> [<text>]}
@@ -386,7 +386,7 @@
 * {undelete|zip|unzip|execute|patch|upgrade|license|fixdisk|trace|kill|local-user|hwtacacs-user|check|bootrom|firmware|installfeature|attach|slot} [<text>]
 ```
 
-## Системный режим [...] (559)
+## System view [...] (559)
 
 ```text
   aaa
@@ -950,7 +950,7 @@
   {ssh|sftp|scp} <text>
 ```
 
-## Интерфейс (504)
+## Interface (504)
 
 ```text
 * admin-vrrp <text>
@@ -1514,7 +1514,7 @@
 * voice-vlan <text>
 ```
 
-## Регион MSTP (7)
+## MSTP region (7)
 
 ```text
   active region-configuration
@@ -1526,7 +1526,7 @@
   vlan-mapping modulo <1-64>
 ```
 
-## OSPF и OSPFv3 (81)
+## OSPF and OSPFv3 (81)
 
 ```text
   abr-summary <ip> <mask> (advertise|not-advertise|cost <0-16777214>)…
@@ -1667,7 +1667,7 @@
 * virtual-system <name>
 ```
 
-## RIP и RIPng (28)
+## RIP and RIPng (28)
 
 ```text
   bfd all-interfaces enable
@@ -1700,7 +1700,7 @@
   version <1-2>
 ```
 
-## BGP и его семейства адресов (197)
+## BGP and its address families (197)
 
 ```text
 * active-route-advertise
@@ -1902,7 +1902,7 @@
   {ipv4-family {multicast|vpn-target|mdt|mvpn}|ipv6-family {multicast|vpnv6|vpn-instance <name>}} [<text>]
 ```
 
-## VPN-instance и туннельные политики (22)
+## VPN instances and tunnel policies (22)
 
 ```text
 * apply-label per-instance
@@ -1929,7 +1929,7 @@
 * vxlan vni <1-16777215>
 ```
 
-## MPLS и LDP (31)
+## MPLS and LDP (31)
 
 ```text
 * accept target-hello all
@@ -1965,7 +1965,7 @@
   undo lsp-trigger
 ```
 
-## Мультикаст (35)
+## Multicast (35)
 
 ```text
 * anycast-rp <ip>
@@ -2005,7 +2005,7 @@
 * timer retry <number>
 ```
 
-## VXLAN: мосты и EVPN (16)
+## VXLAN: bridge domains and EVPN (16)
 
 ```text
 * arp broadcast-suppress enable
@@ -2026,7 +2026,7 @@
   vxlan vni <1-16777215>
 ```
 
-## Маршрутизация по политике (5)
+## Policy-based routing (5)
 
 ```text
   apply ip-address next-hop <ip> [<ip>] [track <text>]
@@ -2036,7 +2036,7 @@
 * if-match packet-length <number> <number>
 ```
 
-## Очереди и карты QoS (6)
+## QoS queues and maps (6)
 
 ```text
 * input <0-63> [to <0-63>] output <0-63>
@@ -2047,7 +2047,7 @@
 * {dscp|ip-precedence|color} <text>
 ```
 
-## Шаблоны RADIUS и HWTACACS (38)
+## RADIUS and HWTACACS templates (38)
 
 ```text
 * hwtacacs-server algorithm <text>
@@ -2090,7 +2090,7 @@
   undo radius-server {authentication|authorization|accounting} [<ip>] [<text>]
 ```
 
-## Зоны на маршрутизаторах AR (13)
+## Zones on AR routers (13)
 
 ```text
 * description <text>
@@ -2108,7 +2108,7 @@
   undo packet-filter [<2000-3999>] outbound
 ```
 
-## Route-policy (47)
+## Route policies (47)
 
 ```text
 * apply as-path none overwrite
@@ -2160,7 +2160,7 @@
   undo {if-match|apply} {ipv6|extcommunity-filter|extcommunity} [<text>]
 ```
 
-## ACL для IPv4 и IPv6 (9)
+## ACLs for IPv4 and IPv6 (9)
 
 ```text
   description <text>
@@ -2174,7 +2174,7 @@
   undo rule <0-4294967294> [<text>]
 ```
 
-## Политики трафика (MQC) (33)
+## Traffic policies (MQC) (33)
 
 ```text
 * accounting
@@ -2212,7 +2212,7 @@
   undo remark {dscp|8021p|local-precedence}
 ```
 
-## Пулы DHCP (38)
+## DHCP pools (38)
 
 ```text
   address prefix <ipv6/len> [life-time <text>]
@@ -2255,7 +2255,7 @@
 * vpn-instance <name>
 ```
 
-## Пользователи и линии доступа (59)
+## Users and login lines (59)
 
 ```text
 * aaa-author session-timeout <text>
@@ -2319,7 +2319,7 @@
   {authentication-scheme|authorization-scheme|accounting-scheme|radius-server|hwtacacs-server|service-type|ip-pool} <text>
 ```
 
-## IPsec и IKE (60)
+## IPsec and IKE (60)
 
 ```text
 * aaa authorization <text>
@@ -2384,7 +2384,7 @@
   version <1-2>
 ```
 
-## BFD и NQA (21)
+## BFD and NQA (21)
 
 ```text
   commit
@@ -2410,7 +2410,7 @@
   {stop|undo start}
 ```
 
-## Межсетевой экран USG (104)
+## USG firewall (104)
 
 ```text
 * action <text>
@@ -2519,7 +2519,7 @@
 * vlan-id <number>
 ```
 
-## Контроллер Wi-Fi (217)
+## Wi-Fi controller (217)
 
 ```text
 * ac protect <text>
@@ -2741,7 +2741,7 @@
 * wpa ptk-update <text>
 ```
 
-## Разделы, которые только хранятся (70)
+## Sections that are only stored (70)
 
 ```text
   <text>
@@ -2816,13 +2816,13 @@
 * wtr-timer <number>
 ```
 
-## Группа портов (1)
+## Port group (1)
 
 ```text
   group-member <interface> [to <interface>] [<interface>] [<interface>] [<interface>]
 ```
 
-## Общие команды настройки (4)
+## Common configuration commands (4)
 
 ```text
   clear configuration candidate
@@ -2831,19 +2831,19 @@
   return
 ```
 
-## Что не моделируется
+## What is not simulated
 
-- Это модель сети, а не настоящая прошивка: протоколы сходятся сразу, без таймеров Hello, состояний Listening и Learning и без перехода через ExStart.
-- Нет захвата пакетов (Wireshark) и подключения к настоящей сети компьютера. Облако изображает интернет: отвечает на публичные адреса, знает несколько имён, например google.com.
-- Очереди QoS, car, gts и lr только хранятся в конфигурации: в модели нет перегрузки и скорости. Счётчики считают пакеты ping, tracert, telnet и веб-страниц, служебные пакеты протоколов в них не входят.
-- 802.1X, MAC-аутентификация, портал, SNMP, Smart Link, RRPP, ERPS, стек, NetStream, PKI и L2TP только хранятся в конфигурации. Терминал пишет об этом после каждой такой команды.
-- MPLS: работают LDP, статические LSP, простой TE по кратчайшему пути и L3VPN. Нет L2VPN, VPLS, Segment Routing, быстрого переключения и полос пропускания.
-- BGP: IPv4, IPv6, VPNv4 и EVPN для VXLAN. Нет VPNv6 и мультикастовых семейств.
-- VXLAN: мосты второго уровня и шлюз на Vbdif. Обмена маршрутами VPN через EVPN (тип 5) нет.
-- Мультикаст: PIM-DM, PIM-SM и IGMP для IPv4. MSDP, MLD и PIM для IPv6 только хранятся.
-- IPsec: политики manual и isakmp с pre-shared key. Шаблоны, профили, сертификаты и SSL VPN не работают.
-- Frame Relay, ATM, E1 и пучки PPP (MP) не работают.
-- USG: профили антивируса, IPS, URL, пользователи и виртуальные системы только хранятся.
-- Учебные серверы RADIUS и HWTACACS есть только в этой лаборатории, в eNSP их у Server нет.
-- Стойка показывает устройства в нашем рисунке: расположение портов похоже на настоящее, но не копирует его точно.
-- Пароли из конфигураций настоящих устройств зашифрованы, прочитать их нельзя: вход с таким паролем принимается, пока вы не зададите свой.
+- This is a model of a network, not real firmware: protocols converge at once, without Hello timers, the Listening and Learning states or the steps through ExStart.
+- There is no packet capture (Wireshark) and no connection to the real network of your computer. The cloud plays the internet: it answers for public addresses and knows a few names, for example google.com.
+- QoS queues, car, gts and lr are only kept in the configuration: the model has no congestion and no speed. The counters count the packets of ping, tracert, telnet and web pages, not the service packets of protocols.
+- 802.1X, MAC authentication, the portal, SNMP, Smart Link, RRPP, ERPS, stacks, NetStream, PKI and L2TP are only kept in the configuration. The terminal says so after every such command.
+- MPLS: LDP, static LSPs, simple TE along the shortest path and L3VPN work. There is no L2VPN, VPLS, Segment Routing, fast reroute or bandwidth.
+- BGP: IPv4, IPv6, VPNv4 and EVPN for VXLAN. There is no VPNv6 and no multicast families.
+- VXLAN: layer 2 bridges and the gateway on Vbdif. VPN routes are not exchanged by EVPN (type 5).
+- Multicast: PIM-DM, PIM-SM and IGMP for IPv4. MSDP, MLD and PIM for IPv6 are only kept.
+- IPsec: manual and isakmp policies with a pre-shared key. Templates, profiles, certificates and SSL VPN do not work.
+- Frame Relay, ATM, E1 and PPP bundles (MP) do not work.
+- USG: antivirus, IPS and URL profiles, users and virtual systems are only kept.
+- The training RADIUS and HWTACACS servers exist only in this lab, a Server in eNSP does not have them.
+- The rack shows devices in our own drawing: the ports are placed much like on the real ones, but it is not an exact copy.
+- Passwords inside configurations of real devices are encrypted and cannot be read: a login with such a password is accepted until you set your own.

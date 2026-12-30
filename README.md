@@ -1,122 +1,135 @@
 # NetQuest Lab
 
-Сетевая лаборатория в браузере. Вы собираете топологию, соединяете устройства кабелями и вводите команды VRP. Во второй вкладке те же устройства стоят в стойке: там кабели, питание и консоль подключаются руками.
+**English** · [Русский](README.ru.md)
 
-Это независимый учебный симулятор. Он не связан с Huawei и eNSP, не содержит их кода, значков и прошивок. Названия моделей и команд используются только для обучения.
+A network lab in the browser. You draw a topology, connect devices with cables and type VRP commands. On the second tab the same devices stand in a rack: there you plug in the cables, the power and the console by hand.
 
-![Топология](docs/topology.jpg)
+It is an independent training simulator. It is not connected with Huawei or eNSP and contains none of their code, icons or firmware. The names of models and commands are used for teaching only.
 
-![Аппаратная](docs/room.jpg)
+![Topology](docs/topology.jpg)
 
-## Как запустить
+![Hardware room](docs/room.jpg)
 
-Нужен только Node.js. Сборки и сторонних библиотек нет.
+## How to run it
+
+Only Node.js is needed. There is no build step and there are no libraries.
 
 ```
 node tools/serve.mjs
 ```
 
-Откройте http://localhost:8123. Двойной щелчок по `index.html` не подойдёт: браузер не загружает модули из файлов на диске.
+Open http://localhost:8123. A double click on `index.html` does not work: a browser does not load modules from files on the disk.
 
-Проекты сохраняются в самом браузере, на сервер ничего не отправляется.
+Projects are kept in the browser itself, nothing is sent to a server.
 
-## Что есть
+## What is inside
 
-- **Топология.** 29 моделей: маршрутизаторы AR и NE, коммутаторы S и CE, контроллеры и точки доступа, межсетевые экраны USG, ПК, серверы, ноутбуки, облако. Кабели медные, оптические и последовательные, заметки и цветные области, отмена и повтор.
-- **Командная строка.** Сокращения, `?`, Tab, история, страницы `---- More ----`, вставка целой конфигурации, `save` и загрузка сохранённого после перезапуска. Telnet и SSH с одного устройства на другое.
-- **Аппаратная.** Стойки, блоки розеток, стол с ПК и ноутбуком. Кабель тянется от гнезда к гнезду, шнур питания включается в розетку сзади стойки, консольный кабель открывает консоль на ноутбуке. Вилка RJ45 не войдёт в гнездо SFP без модуля.
-- **Одна модель.** Кабель, вставленный в стойке, сразу виден на схеме, и наоборот.
-- **Причина отказа.** После неудачного ping сайт показывает, на каком устройстве пакет остановился и чего не хватает. Для экзамена подсказки выключаются.
-- **Строгий режим.** Устройство не включится без шнура питания, а консоль открывается только с ноутбука.
-- **Сложные темы.** MPLS LDP и L3VPN, BGP для IPv6 и EVPN, VXLAN на CE, PIM и IGMP с источником на MCS, DSVPN, резервирование USG (HRP), вход через RADIUS и HWTACACS.
-- Русский и казахский интерфейс, тёмная и светлая тема, работа с телефона.
+- **Topology.** 29 models: AR and NE routers, S and CE switches, wireless controllers and access points, USG firewalls, PCs, servers, laptops, a cloud. Copper, fiber and serial cables, notes and coloured areas, undo and redo.
+- **Command line.** Short forms, `?`, Tab, history, `---- More ----` pages, pasting a whole configuration, `save` and loading what was saved after a restart. Telnet and SSH from one device to another.
+- **Hardware room.** Racks, power strips, a desk with a PC and a laptop. A cable goes from socket to socket, a power cord goes into the strip at the back of the rack, the console cable opens the console on the laptop. An RJ45 plug does not fit an SFP socket without a module.
+- **One model.** A cable plugged in at the rack appears on the drawing at once, and the other way round.
+- **The reason of a failure.** After a failed ping the site shows on which device the packet stopped and what is missing. The hints can be switched off for an exam.
+- **Strict mode.** A device does not start without a power cord, and the console opens only from the laptop.
+- **Advanced topics.** MPLS LDP and L3VPN, BGP for IPv6 and EVPN, VXLAN on CE, PIM and IGMP with a source on the MCS, DSVPN, USG hot standby (HRP), login through RADIUS and HWTACACS.
+- **Activities with a score.** A teacher builds a network, writes the task and ticks what is checked. The student sees a percentage, the teacher gets a table of results.
+- English, Russian and Kazakh, switched by the button at the top; dark and light theme; works on a phone.
 
-## Файлы eNSP
+## Activities with a score
 
-Открываются файл `.topo`, zip-архив или папка проекта с `vrpcfg.zip` и текст конфигурации. Кабели встают на те же порты, заметки и области сохраняются.
+![Activity](docs/activity.jpg)
 
-Сохранить можно в `.nqlab` (свой формат), `.topo`, текст всех конфигураций и картинку `.svg`. Файл `.topo` проверен обратным открытием в NetQuest Lab, но не в самом eNSP.
+1. The teacher builds and configures the finished network, then chooses "Create an activity" in the menu.
+2. The program makes the list of checks from the finished network: cables, addresses, VLANs, trunks, OSPF areas, neighbours, routes, DHCP, NAT, ACLs. The teacher ticks the needed ones, sets the points and adds tests of the connection.
+3. The teacher chooses what the student gets at the beginning: devices with cables, only devices, an empty sheet or a prepared network.
+4. The `.nqa` file goes to the students. The second file, with the answer, stays with the teacher.
+5. The student saves the work to a file. The teacher opens many files at once, every score is counted again from the network in the file, and the table can be saved as `.csv`.
 
-В папке `labs` лежит учебная топология Final Laboratory из открытого репозитория [Kaiyrkhan/Huawei-Datacom_eNSP](https://github.com/Kaiyrkhan/Huawei-Datacom_eNSP).
+Only an exact match counts. If an interface must be in OSPF area 0, area 1 gives nothing. The way of typing does not matter: `network` and `ospf enable` are equal.
 
-## Команды
+The checks work in the browser of the student, so they cannot be hidden completely. The answer can be locked with a password.
+
+## eNSP files
+
+You can open a `.topo` file, a zip archive or a project folder with `vrpcfg.zip`, and the text of a configuration. Cables come to the same ports, notes and areas are kept.
+
+You can save `.nqlab` (our own format), `.topo`, the text of all configurations and an `.svg` picture. The `.topo` file was checked by opening it again in NetQuest Lab, not in eNSP itself.
+
+The folder `labs` holds the training topology Final Laboratory from the open repository [Kaiyrkhan/Huawei-Datacom_eNSP](https://github.com/Kaiyrkhan/Huawei-Datacom_eNSP).
+
+## Commands
 
 <!-- commands -->
-Поддерживается 2675 форм команд: 1503 действуют в модели, ещё 1172 сохраняются в конфигурации, но на сеть не влияют, и терминал об этом пишет.
+2675 command forms are supported: 1503 work in the model, 1172 more are kept in the configuration but do not change the network, and the terminal says so.
 
-| Раздел | Действуют | Только хранятся |
+| Section | Work | Only kept |
 | --- | --- | --- |
-| Просмотр и проверка (в любом режиме) | 312 | 0 |
-| Пользовательский режим &lt;...&gt; | 54 | 4 |
-| Системный режим [...] | 287 | 272 |
-| Интерфейс | 250 | 254 |
+| Display and test (in any view) | 312 | 0 |
+| User view &lt;...&gt; | 54 | 4 |
+| System view [...] | 287 | 272 |
+| Interface | 250 | 254 |
 | VLAN | 19 | 31 |
-| Регион MSTP | 7 | 0 |
-| OSPF и OSPFv3 | 45 | 36 |
+| MSTP region | 7 | 0 |
+| OSPF and OSPFv3 | 45 | 36 |
 | IS-IS | 23 | 27 |
-| RIP и RIPng | 22 | 6 |
-| BGP и его семейства адресов | 143 | 54 |
-| VPN-instance и туннельные политики | 15 | 7 |
-| MPLS и LDP | 8 | 23 |
-| Мультикаст | 3 | 32 |
-| VXLAN: мосты и EVPN | 7 | 9 |
-| Маршрутизация по политике | 3 | 2 |
-| Очереди и карты QoS | 1 | 5 |
-| Шаблоны RADIUS и HWTACACS | 14 | 24 |
-| Зоны на маршрутизаторах AR | 8 | 5 |
-| Route-policy | 24 | 23 |
-| ACL для IPv4 и IPv6 | 9 | 0 |
-| Политики трафика (MQC) | 20 | 13 |
-| Пулы DHCP | 17 | 21 |
-| Пользователи и линии доступа | 29 | 30 |
-| IPsec и IKE | 34 | 26 |
-| BFD и NQA | 21 | 0 |
-| Межсетевой экран USG | 50 | 54 |
-| Контроллер Wi-Fi | 69 | 148 |
-| Разделы, которые только хранятся | 4 | 66 |
-| Группа портов | 1 | 0 |
-| Общие команды настройки | 4 | 0 |
+| RIP and RIPng | 22 | 6 |
+| BGP and its address families | 143 | 54 |
+| VPN instances and tunnel policies | 15 | 7 |
+| MPLS and LDP | 8 | 23 |
+| Multicast | 3 | 32 |
+| VXLAN: bridge domains and EVPN | 7 | 9 |
+| Policy-based routing | 3 | 2 |
+| QoS queues and maps | 1 | 5 |
+| RADIUS and HWTACACS templates | 14 | 24 |
+| Zones on AR routers | 8 | 5 |
+| Route policies | 24 | 23 |
+| ACLs for IPv4 and IPv6 | 9 | 0 |
+| Traffic policies (MQC) | 20 | 13 |
+| DHCP pools | 17 | 21 |
+| Users and login lines | 29 | 30 |
+| IPsec and IKE | 34 | 26 |
+| BFD and NQA | 21 | 0 |
+| USG firewall | 50 | 54 |
+| Wi-Fi controller | 69 | 148 |
+| Sections that are only stored | 4 | 66 |
+| Port group | 1 | 0 |
+| Common configuration commands | 4 | 0 |
 <!-- /commands -->
 
-Полный список лежит в [docs/COMMANDS.md](docs/COMMANDS.md) и в справке сайта (F1). На неизвестную команду устройство отвечает ошибкой с указателем `^`.
+The full list is in [docs/COMMANDS.md](docs/COMMANDS.md) and in the help of the site (F1). An unknown command gets an error with the `^` mark.
 
-## Что не моделируется
+## What is not simulated
 
 <!-- limits -->
-- Это модель сети, а не настоящая прошивка: протоколы сходятся сразу, без таймеров Hello, состояний Listening и Learning и без перехода через ExStart.
-- Нет захвата пакетов (Wireshark) и подключения к настоящей сети компьютера. Облако изображает интернет: отвечает на публичные адреса, знает несколько имён, например google.com.
-- Очереди QoS, car, gts и lr только хранятся в конфигурации: в модели нет перегрузки и скорости. Счётчики считают пакеты ping, tracert, telnet и веб-страниц, служебные пакеты протоколов в них не входят.
-- 802.1X, MAC-аутентификация, портал, SNMP, Smart Link, RRPP, ERPS, стек, NetStream, PKI и L2TP только хранятся в конфигурации. Терминал пишет об этом после каждой такой команды.
-- MPLS: работают LDP, статические LSP, простой TE по кратчайшему пути и L3VPN. Нет L2VPN, VPLS, Segment Routing, быстрого переключения и полос пропускания.
-- BGP: IPv4, IPv6, VPNv4 и EVPN для VXLAN. Нет VPNv6 и мультикастовых семейств.
-- VXLAN: мосты второго уровня и шлюз на Vbdif. Обмена маршрутами VPN через EVPN (тип 5) нет.
-- Мультикаст: PIM-DM, PIM-SM и IGMP для IPv4. MSDP, MLD и PIM для IPv6 только хранятся.
-- IPsec: политики manual и isakmp с pre-shared key. Шаблоны, профили, сертификаты и SSL VPN не работают.
-- Frame Relay, ATM, E1 и пучки PPP (MP) не работают.
-- USG: профили антивируса, IPS, URL, пользователи и виртуальные системы только хранятся.
-- Учебные серверы RADIUS и HWTACACS есть только в этой лаборатории, в eNSP их у Server нет.
-- Стойка показывает устройства в нашем рисунке: расположение портов похоже на настоящее, но не копирует его точно.
-- Пароли из конфигураций настоящих устройств зашифрованы, прочитать их нельзя: вход с таким паролем принимается, пока вы не зададите свой.
+- This is a model of a network, not real firmware: protocols converge at once, without Hello timers, the Listening and Learning states or the steps through ExStart.
+- There is no packet capture (Wireshark) and no connection to the real network of your computer. The cloud plays the internet: it answers for public addresses and knows a few names, for example google.com.
+- QoS queues, car, gts and lr are only kept in the configuration: the model has no congestion and no speed. The counters count the packets of ping, tracert, telnet and web pages, not the service packets of protocols.
+- 802.1X, MAC authentication, the portal, SNMP, Smart Link, RRPP, ERPS, stacks, NetStream, PKI and L2TP are only kept in the configuration. The terminal says so after every such command.
+- MPLS: LDP, static LSPs, simple TE along the shortest path and L3VPN work. There is no L2VPN, VPLS, Segment Routing, fast reroute or bandwidth.
+- BGP: IPv4, IPv6, VPNv4 and EVPN for VXLAN. There is no VPNv6 and no multicast families.
+- VXLAN: layer 2 bridges and the gateway on Vbdif. VPN routes are not exchanged by EVPN (type 5).
+- Multicast: PIM-DM, PIM-SM and IGMP for IPv4. MSDP, MLD and PIM for IPv6 are only kept.
+- IPsec: manual and isakmp policies with a pre-shared key. Templates, profiles, certificates and SSL VPN do not work.
+- Frame Relay, ATM, E1 and PPP bundles (MP) do not work.
+- USG: antivirus, IPS and URL profiles, users and virtual systems are only kept.
+- The training RADIUS and HWTACACS servers exist only in this lab, a Server in eNSP does not have them.
+- The rack shows devices in our own drawing: the ports are placed much like on the real ones, but it is not an exact copy.
+- Passwords inside configurations of real devices are encrypted and cannot be read: a login with such a password is accepted until you set your own.
 <!-- /limits -->
 
-## Устройство проекта
+## How the project is built
 
-| Папка | Что внутри |
+| Folder | What is inside |
 | --- | --- |
-| `js/engine` | Движок: модели устройств, команды, коммутация, маршрутизация, службы, файлы eNSP. Работает и в браузере, и в Node.js |
-| `js/ui` | Схема, терминалы, окна, аппаратная, справка |
-| `labs` | Учебная топология |
-| `tests` | Тесты движка |
-| `tools` | Локальный сервер и создание списка команд |
+| `js/engine` | The engine: models, commands, switching, routing, services, activities, eNSP files. Works in the browser and in Node.js |
+| `js/ui` | The drawing, terminals, windows, the hardware room, the help |
+| `labs` | A training topology |
+| `tests` | Tests of the engine |
+| `tools` | The local server and the maker of the command list |
 
-Тесты:
+Tests:
 
 ```
 node --test --test-concurrency=5 "tests/*.test.mjs"
 ```
 
-Список команд и таблицы в этом файле после изменения движка обновляет `node tools/docs.mjs`.
-
-## Қазақша
-
-NetQuest Lab браузерде жұмыс істейтін желі зертханасы. Топология саласыз, құрылғыларды кабельмен қосасыз, VRP командаларын тересіз, ал екінші бетте сол құрылғылардың кабелін, қуатын және консолін өз қолыңызбен қосасыз. Іске қосу: `node tools/serve.mjs`, содан кейін http://localhost:8123. Интерфейс тілі жоғарғы жақтағы ҚАЗ батырмасымен ауысады.
+After a change of the engine `node tools/docs.mjs` refreshes the command list and the tables in both README files.

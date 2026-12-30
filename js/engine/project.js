@@ -11,7 +11,7 @@ export const pack = o => JSON.stringify(o, rep), unpack = s => JSON.parse(s, rev
 // ---------------------------------------------------------------- our format
 export function toProject(net, meta = {}) {
   return {
-    app: 'netquest-lab', v: 1, name: meta.name || 'Lab', notes: meta.notes || [], shapes: meta.shapes || [], phys: meta.phys || null, opts: meta.opts || {}, credit: meta.credit, seq: Date.now(),
+    app: 'netquest-lab', v: 1, name: meta.name || 'Lab', notes: meta.notes || [], shapes: meta.shapes || [], phys: meta.phys || null, opts: meta.opts || {}, credit: meta.credit, task: meta.task, work: meta.work, seq: Date.now(),
     devices: net.devices.map(d => ({ id: d.id, name: d.name, model: d.model, x: Math.round(d.x * 10) / 10, y: Math.round(d.y * 10) / 10, mac: d.mac, cards: d.cards, cloudPorts: d.cloudPorts || undefined, simple: d.simple || undefined, host: d.host, cfg: d.cfg, saved: d.saved || undefined, on: d.on, flash: d.flash, known: undefined, mod: d.ports.filter(p => p.sfpT).map(p => p.name), lab: d.lab })),
     links: net.links.map(l => ({ a: [l.a.dev.id, l.a.name], b: [l.b.dev.id, l.b.name], color: l.color ?? undefined })),
   };
@@ -20,7 +20,7 @@ export function fromProject(p, o = {}) {
   if (p?.app !== 'netquest-lab') throw new Error('format'); const net = new Net(o);
   for (const x of p.devices) { const d = net.add(x.model, { id: x.id, name: x.name, x: x.x, y: x.y, mac: x.mac, cards: x.cards || {}, cloudPorts: x.cloudPorts, simple: x.simple, host: x.host ? structuredClone(x.host) : undefined }); if (x.cfg && d.cfg) d.cfg = copy(x.cfg); if (x.saved) d.saved = copy(x.saved); d.flash = x.flash; d.lab = x.lab; d.wantOn = !!x.on; for (const n of x.mod || []) { const q = net.port(d, n); if (q) q.sfpT = true; } }
   for (const l of p.links) { const a = net.byId(l.a[0]), b = net.byId(l.b[0]); if (a && b) net.plug(net.port(a, l.a[1]), net.port(b, l.b[1]), { color: l.color }); }
-  return { net, meta: { name: p.name, notes: p.notes || [], shapes: p.shapes || [], phys: p.phys, opts: p.opts || {}, credit: p.credit } };
+  return { net, meta: { name: p.name, notes: p.notes || [], shapes: p.shapes || [], phys: p.phys, opts: p.opts || {}, credit: p.credit, task: p.task, work: p.work } };
 }
 
 // ---------------------------------------------------------------- reading files

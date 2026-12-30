@@ -6,10 +6,10 @@ import { TermView } from './cli.js';
 import { HostShell, setStatic, setDhcp, hostAddr, hostGw, IP, CARDS, inRange, http, dhcp, applyConfig, peer, newServices, joinGroup, stream, received, isGroup, newRadius } from '../engine/index.js';
 
 const { parse4, parseMask, str4, mask4, parseMac, parse6, str6 } = IP, upMac = m => m.replace(/-/g, '').replace(/(..)(?!$)/g, '$1-').toUpperCase(), A = a => (a ? str4(a) : '');
-const chk = (label, on, f) => { const e = h(`<label class="chk"><input type="checkbox" ${on ? 'checked' : ''}><span></span></label>`); $('span', e).textContent = label; $('input', e).onchange = ev => f(ev.target.checked); return e; };
-const btn = (label, f, c = '', ic) => { const b = h(`<button class="btn ${c}">${ic ? icon(ic, 17) : ''}<span></span></button>`); $('span', b).textContent = label; b.onclick = f; return b; };
-const field = (label, value = '', c = 'mono', ph = '') => { const l = h('<label></label>'), i = h(`<input class="inp ${c}" spellcheck="false" autocapitalize="off" autocomplete="off">`); l.textContent = label; i.value = value; i.placeholder = ph; i.ariaLabel = label; return [l, i]; };
-const H = (x, c = 'h') => { const e = h(`<h4 class="${c}"></h4>`); e.textContent = x; return e; }, hint = x => { const e = h('<p class="hint"></p>'); e.textContent = x; return e; };
+export const chk = (label, on, f) => { const e = h(`<label class="chk"><input type="checkbox" ${on ? 'checked' : ''}><span></span></label>`); $('span', e).textContent = label; $('input', e).onchange = ev => f(ev.target.checked); return e; };
+export const btn = (label, f, c = '', ic) => { const b = h(`<button class="btn ${c}">${ic ? icon(ic, 17) : ''}<span></span></button>`); $('span', b).textContent = label; b.onclick = f; return b; };
+export const field = (label, value = '', c = 'mono', ph = '') => { const l = h('<label></label>'), i = h(`<input class="inp ${c}" spellcheck="false" autocapitalize="off" autocomplete="off">`); l.textContent = label; i.value = value; i.placeholder = ph; i.ariaLabel = label; return [l, i]; };
+export const H = (x, c = 'h') => { const e = h(`<h4 class="${c}"></h4>`); e.textContent = x; return e; }, hint = x => { const e = h('<p class="hint"></p>'); e.textContent = x; return e; };
 
 export function openDevice(app, d, tab, from) {
   const kinds = d.kind === 'host' ? ['basic', ...(d.m.wireless ? ['wifi'] : []), 'command', ...(d.model === 'Client' || d.m.wireless || d.model === 'PC' ? ['browser'] : []), ...(['PC', 'Client', 'MCS'].includes(d.model) ? ['mcast'] : []), ...(d.host.svc ? ['services'] : [])] : d.kind === 'cloud' ? ['basic', 'services', 'portsT'] : d.kind === 'ap' ? ['device', 'portsT'] : d.kind === 'hub' ? ['device', 'portsT'] : ['device', 'portsT', ...(d.m.slots ? ['cards'] : []), 'config'];
