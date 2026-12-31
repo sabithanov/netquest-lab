@@ -4,6 +4,7 @@ import { V6, famOf, strIp, wild4, net4, same4, bcast4, isLinkLocal, hash32 } fro
 import { flood, rifOf, outPort, peer, ownMap } from './l2.js';
 import { frameCheck, learns, urpf, portalGate } from './guard.js';
 import { DSCP } from './dscp.js';
+import { silent } from './mgmt.js';
 import { tap } from './capture.js';
 
 // ------------------------------------------------------------------ ACL
@@ -77,6 +78,7 @@ export function filtered(r, dir, p, v) {
   }
   if (r.l2 || r.kind !== 'vlanif') { const w = simple(d, d.cfg, 'global', dir, pk, p); if (w) return w; }
   if (v) for (const g of list(d.cfg, `traffic-filter vlan ${v} ${dir}`)) if (acl(d, g.acl, pk) === 'deny') return 'acl ' + g.acl;
+  const vf = v && get(d.cfg.s['vlan ' + v], 'traffic-filter ' + dir); if (vf && acl(d, vf.acl, pk) === 'deny') return 'acl ' + vf.acl;
   const gp = get(d.cfg, `traffic-policy global ${dir}`), vp = v && get(d.cfg.s['vlan ' + v], 'traffic-policy ' + dir); for (const t of [gp, vp]) if (t) { const m = mqc(d, t.name, pk, `${t === gp ? 'global' : 'vlan ' + v}|${dir}|${t.name}`); if (m?.deny) return 'traffic-policy ' + t.name; if (m?.dscp !== undefined) p.dscp = m.dscp; }
   if (r.l2 || r.kind === 'vlanif') for (const g of list(d.cfg, `traffic-filter ${dir}`)) if (acl(d, g.acl, pk) === 'deny') return 'acl ' + g.acl;
   return null;
@@ -159,7 +161,7 @@ function natOut(net, d, r, p) {
   } else hit = list(r.node, 'nat outbound ').find(o => acl(d, o.acl, p) === 'permit');
   if (!hit) return null;
   const same = d.rt.nat.find(s => !s.dnat && s.proto === p.proto && s.in === p.src && s.inp === p.sp && s.peer === p.dst && s.pp === p.dp && s.r === r.name);
-  if (same) { same.exp = now + life(p); p.src = same.out; p.sp = same.outp; return null; }
+  if (same) { same.exp = now + life(p, d); p.src = same.out; p.sp = same.outp; return null; }
   let out = r.ip[0].a, outp = 10240 + (d.rt.natn = (d.rt.natn || 0) + 1) % 50000;
   if (hit.grp !== undefined) {
     const g = natPool(d, hit.grp); if (!g) return 'natgroup';
@@ -169,18 +171,19 @@ function natOut(net, d, r, p) {
       out = has1?.out; for (let a = g.a; out === undefined && a <= g.b; a++) if (!used.has(a)) out = a;
       if (out === undefined) return 'natfull'; outp = p.sp;
     } else out = g.a + (hash32(String(p.src)) % (g.b - g.a + 1));
-    d.rt.nat.push({ proto: p.proto, in: p.src, inp: p.sp, out, outp, peer: p.dst, pp: p.dp, r: r.name, exp: now + life(p), nopat });
+    d.rt.nat.push({ proto: p.proto, in: p.src, inp: p.sp, out, outp, peer: p.dst, pp: p.dp, r: r.name, exp: now + life(p, d), nopat });
   } else {
     if (hit.if) { const l = d.ifs.get(hit.if); if (l?.ip.length) out = l.ip[0].a; }
-    d.rt.nat.push({ proto: p.proto, in: p.src, inp: p.sp, out, outp, peer: p.dst, pp: p.dp, r: r.name, exp: now + life(p) });
+    d.rt.nat.push({ proto: p.proto, in: p.src, inp: p.sp, out, outp, peer: p.dst, pp: p.dp, r: r.name, exp: now + life(p, d) });
   }
   p.src = out; p.sp = outp;
   return null;
 }
-const life = p => (p.proto === 'icmp' ? 20 : p.proto === 'udp' ? 120 : 600);
+// how long a session lives: the default of the protocol or "... aging-time"
+export const life = (p, d) => { const k = p.proto === 'icmp' ? 'icmp' : p.proto === 'udp' ? 'udp' : 'tcp', x = d && (get(d.cfg, `firewall-nat session ${k} aging-time`) || get(d.cfg, `nat session ${k} aging-time`)); return x ? x.v : p.proto === 'icmp' ? 20 : p.proto === 'udp' ? 120 : 600; };
 function natIn(net, d, r, p) {
   if (!r.node || typeof p.src === 'bigint') return;
-  const s = d.rt.nat.find(x => !x.dnat && x.exp > net.now() && x.proto === (p.np ?? p.proto) && x.out === p.dst && x.outp === p.dp && (x.nopat || p.np || (x.peer === p.src && x.pp === p.sp)));
+  const s = d.rt.nat.find(x => !x.dnat && x.exp > net.now() && x.proto === (p.np ?? p.proto) && x.out === p.dst && x.outp === p.dp && (x.nopat || p.np || /endpoint-independent/.test(get(d.cfg, 'nat filter-mode')?.x || '') || (x.peer === p.src && (x.pp === p.sp || /^endpoint-dependent/.test(get(d.cfg, 'nat filter-mode')?.x || '')))));
   if (s) { p.dst = s.in; p.dp = s.inp; return; }
   for (const x of statics(d, r)) if (p.dst === x.g && (!x.proto || (x.proto === p.proto && p.dp === x.gp))) { p.dst = x.in; if (x.proto) p.dp = x.ip; return; }
 }
@@ -273,12 +276,14 @@ function answers(net, r, ip, from) {
 }
 export const P2P = r => ['serial', 'dialer', 'vt', 'tunnel'].includes(r.kind);
 
+// Frame Relay back to back: the next hop needs a circuit, by hand (fr map ip) or found by Inverse ARP
+const dlcis = r => [...list(r.node, 'fr dlci ').map(x => x.x), ...list(r.node, 'fr map ip ').map(x => x.y)], frMap = (r, q, nh) => { const m = list(r.node, 'fr map ip ').find(x => x.x === nh); if (m) return dlcis(q).includes(m.y); return !has(r.node, 'undo fr inarp') && !has(q.node, 'undo fr inarp') && q.ip.some(x => x.a === nh) && list(r.node, 'fr dlci ').some(x => dlcis(q).includes(x.x)); };
 // the neighbour that takes the packet on the segment of r
 function hopTo(net, r, nh) {
   if (r.kind === 'dialer') { const g = r.dev.rt.ppp[r.name]; const o = g && net.byId(g.dev)?.ifs.get(g.if); return o ? { rif: o, port: null, step: null } : { why: 'pppoe' }; }
   if (r.kind === 'vt') { const g = (r.dev.rt.vts[r.name] || []).find(x => x.ip === nh) || (r.dev.rt.vts[r.name] || [])[0]; const o = g && net.byId(g.dev)?.ifs.get(g.if); return o ? { rif: o, port: null, step: null } : { why: 'pppoe' }; }
   const f = flood(net, r);
-  if (r.kind === 'serial') { const o = f.recv[0]; return o ? o : { why: 'down', miss: f.miss }; }
+  if (r.kind === 'serial') { const o = f.recv[0]; if (o && get(r.node, 'link-protocol')?.v === 'fr' && !frMap(r, o.rif, nh)) return { why: 'frmap', nh }; return o ? o : { why: 'down', miss: f.miss }; }
   const o = f.recv.find(x => answers(net, x.rif, nh, r));
   return o || { why: 'arp', miss: f.miss, nh };
 }
@@ -345,7 +350,7 @@ function arpSet(d, r, ip, mac, now, port) { if (d.rt.arp) d.rt.arp[r.name + '|' 
 // p: { src?, dst, proto, sp, dp, ttl, type }. Result: { ok, dev, p, hops, trail, why }
 // the counters of the ports: only real traffic is counted, not the probes of the protocols
 function count(net, trail, size = 98) { for (const t of trail) if (t.port?.link) { const a = t.port, b = peer(a); for (const [q, k] of [[a, 'out'], [b, 'in']]) { const c = q.ct ??= { in: 0, out: 0, inb: 0, outb: 0 }; c[k]++; c[k + 'b'] += size; } tap(net, a, b, t); } }
-const pbrOf = (d, name, p) => { if (!name) return null; for (const n of kids(d.cfg, 'pbr').filter(x => x.name === name).sort((a, b) => a.node - b.node)) { const m = list(n, 'if-match acl ')[0]; if (m && acl(d, m.acl, p) !== 'permit') continue; if (!n.permit) return null; const h = get(n, 'apply ip-address next-hop'), i = get(n, 'apply output-interface'); return h ? { nh: h.ip } : i ? { oif: i.if } : null; } return null; };
+const pbrOf = (d, name, p) => { if (!name) return null; for (const n of kids(d.cfg, 'pbr').filter(x => x.name === name).sort((a, b) => a.node - b.node)) { const m = list(n, 'if-match acl ')[0]; if (m && acl(d, m.acl, p) !== 'permit') continue; if (!n.permit) return null; const h = get(n, 'apply ip-address next-hop'), i = get(n, 'apply output-interface'); const q = get(n, 'apply ip-precedence')?.v, dn = get(n, 'apply ip-address default next-hop')?.ip, di = get(n, 'apply default output-interface')?.if; if (q !== undefined) p.dscp = q << 3; if (h) return { nh: h.ip }; if (i) return { oif: i.if }; if (dn !== undefined || di) { const t = lookup(d, p.dst, p); if (!t || !t.l) return dn !== undefined ? { nh: dn } : { oif: di }; } return null; } return null; };
 export function send(net, dev, p0, o = {}) { const r = walk(net, dev, p0, o); if (!o.depth && !net.busy) count(net, r.trail, 98); return r; }
 function walk(net, dev, p0, o) {
   const p = { ttl: 255, sp: 0, dp: 0, ...p0 }, hops = [], trail = [];
@@ -384,7 +389,7 @@ function walk(net, dev, p0, o) {
       else p.src = (ro.ip.find(x => same4(x.a, nh, x.l)) || ro.ip[0])?.a ?? unnumbered(d, ro) ?? srcOf(d, 4, vpn)?.a;
       if (p.src === undefined) return end('nosrc');
     }
-    if (typeof p.dst === 'number' && ro.ip.some(x => x.l < 31 && !P2P(ro) && (p.dst === bcast4(x.a, x.l) || (p.dst === net4(x.a, x.l) && x.l < 31)))) return end('bcast');
+    if (typeof p.dst === 'number' && ro.ip.some(x => x.l < 31 && !P2P(ro) && (p.dst === bcast4(x.a, x.l) || (p.dst === net4(x.a, x.l) && x.l < 31)))) { const h = ri && ro.node && (has(ro.node, 'ip forward-broadcast') || has(d.cfg, 'ip forward-broadcast')) ? flood(net, ro).recv.find(x => x.rif.dev.kind === 'host' && x.rif.ip.length) : null; if (!h) return end('bcast'); p.dst = h.rif.ip[0].a; continue; }
     if (isFw(d)) { p.zi = ri ? zoneOf(d, ri) : 'local'; p.zo = zoneOf(d, ro); const w = fwPass(net, d, ri || 'local', ro, p); if (w) return end('fw', { by: w }); }
     if (ri && d.m.os === 'ar') { const w = arFw(net, d, ri, ro, p); if (w) return end('fw', { by: w }); }
     if (!local) { const w = filtered(ro, 'outbound', p); if (w) return end('filter', { by: w, port: ro.name }); }
@@ -445,7 +450,7 @@ export function roundTrip(net, dev, p, o = {}) {
   const a = send(net, dev, p, o);
   if (!a.ok) return { ...a, dir: 'out' };
   const q = { src: a.p.dst, dst: a.p.src, proto: a.p.proto, sp: a.p.dp, dp: a.p.sp, type: a.p.proto === 'icmp' ? 0 : undefined, est: true, ttl: ttlOf(a.dev) };
-  if (a.self) return { ok: true, dev: a.dev, p: q, ttl: 255, out: a, trail: [], back: a, src: a.p.src };
+  if (a.p.proto === 'icmp' && a.p.type === 8 && silent(a.dev, 'echo-reply', a.in)) return { ...a, ok: false, why: 'noecho', dir: 'back', out: a }; if (a.self) return { ok: true, dev: a.dev, p: q, ttl: 255, out: a, trail: [], back: a, src: a.p.src };
   const b = send(net, a.dev, q, { vpn: a.in?.vpn });
   if (!b.ok || b.dev !== dev) return { ...b, ok: false, dir: 'back', out: a, why: b.why || 'wrongdev' };
   return { ok: true, dev: a.dev, out: a, back: b, ttl: b.p.ttl, trail: a.trail, src: a.p.src };
@@ -458,6 +463,7 @@ export function trace(net, dev, dst, max = 30, o = {}) {
   const out = []; let dead = 0;
   for (let k = 1; k <= max; k++) {
     const ic = dev.kind === 'host', a = send(net, dev, { src: o.src, dst, proto: ic ? 'icmp' : 'udp', type: ic ? 8 : undefined, sp: 40000 + newId() % 9000, dp: ic ? 0 : 33434 + k, ttl: k }, { vpn: o.vpn });
+    if (a.ok && silent(a.dev, ic ? 'echo-reply' : 'port-unreachable', a.in) || a.why === 'ttl' && silent(a.dev, 'ttl-exceeded', a.in)) { out.push({ ip: null, why: 'silent' }); if (a.ok) dead = 3; if (++dead >= 3 && a.ok || k === max) break; continue; }
     if (a.ok) { const b = send(net, a.dev, { src: a.p.dst, dst: a.p.src, proto: 'icmp', type: ic ? 0 : 3, sp: ic ? 0 : a.p.dp, dp: a.p.sp, np: ic ? undefined : 'udp', ttl: 255, est: true }, { vpn: a.in?.vpn }); out.push({ ip: b.ok && b.dev === dev || natBack(b, dev) ? dst : null, end: true }); break; }
     if (a.why === 'ttl') {
       const src = typeof dst === 'bigint' ? (a.in.ip6.find(x => !x.ll) || a.in.ip6[0])?.a : a.in.ip[0]?.a;

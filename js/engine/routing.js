@@ -3,6 +3,7 @@ import { get, has, kids, list } from './config.js';
 import { net4, net6, same4, mask4, bcast4, famOf, V4, V6, isLinkLocal, classful, str4 } from './ip.js';
 import { flood } from './l2.js';
 import { lookup, acl, tunnelPeers, mgre, P2P, send } from './l3.js';
+import { ldpSessions } from './mpls.js';
 
 const PREF = { direct: 0, ospf: 10, isis: 15, static: 60, rip: 100, ospfase: 150, ospfnssa: 150, bgp: 255 };
 export const rkey = r => r.d + '/' + r.l;
@@ -82,7 +83,7 @@ export function staticRoutes(net, d) {
     } else out.push({ ...base, nh: null, via: s.nh });
   }
   for (const r of d.ifs.values()) if (r.up && r.dhcp) { const g = d.rt.dhcpc[r.name]; if (g?.gw) out.push({ d: 0, l: 0, proto: 'unr', pref: 60, cost: 0, nh: [{ ip: g.gw, rif: r }], vpn: r.vpn || undefined }); }
-  for (const n of [d.cfg]) void n;
+  for (const r of d.ifs.values()) if (r.up && r.peerIp !== undefined && has(r.node, 'ppp ipcp default-route')) out.push({ d: 0, l: 0, proto: 'unr', pref: 60, cost: 0, nh: [{ ip: r.peerIp, rif: r }], vpn: r.vpn || undefined });
   return out;
 }
 export function bfdUp(net, d, name) {
@@ -93,7 +94,7 @@ export function bfdUp(net, d, name) {
   const src = n.src; const via = n.ifn ? d.ifs.get(n.ifn) : null;
   return send(net, d, { src, dst: n.peer, proto: 'udp', sp: 49152, dp: 3784, ttl: 255 }, { via }).ok;
 }
-export function ipLinkUp(net, d, name) { const n = d.cfg.s['iplink ' + name]; if (!n || !has(d.cfg, 'ip-link check enable')) return false; const l = list(n, 'destination '); if (!d.fib) return true; return l.length > 0 && l.some(x => { const t = send(net, d, { dst: x.ip, proto: 'icmp', type: 8, sp: 1, dp: 0, ttl: 255 }, { via: x.if ? d.ifs.get(x.if) : undefined }); return t.ok && send(net, t.dev, { src: t.p.dst, dst: t.p.src, proto: 'icmp', type: 0, sp: 0, dp: t.p.sp, ttl: 255, est: true }, { vpn: t.in?.vpn }).ok; }); }
+export function ipLinkUp(net, d, name) { const n = d.cfg.s['iplink ' + name]; if (!n || !has(d.cfg, 'ip-link check enable')) return false; const l = list(n, 'destination '); if (!d.fib) return true; return l.length > 0 && l.filter(x => { const t = send(net, d, { dst: x.ip, proto: 'icmp', type: 8, sp: 1, dp: 0, ttl: 255, src: get(n, 'source-ip')?.x }, { via: x.if ? d.ifs.get(x.if) : undefined }); return t.ok && send(net, t.dev, { src: t.p.dst, dst: t.p.src, proto: 'icmp', type: 0, sp: 0, dp: t.p.sp, ttl: 255, est: true }, { vpn: t.in?.vpn }).ok; }).length >= (get(n, 'least active-linknumber')?.x ?? 1); }
 export function nqaUp(net, d, id) {
   const n = d.cfg.s['nqa ' + id]; if (!n || !has(n, 'start now')) return false;
   const a = get(n, 'destination-address'); if (!a || !d.fib) return !d.fib;
@@ -180,8 +181,8 @@ export function routerId(d, own, vpn = null) {
   return lo || any;
 }
 export function ospfNetType(r, v) { const t = get(r.node, v === 6 ? 'ospfv3 network-type' : 'ospf network-type')?.v; return t || (r.kind === 'loop' ? 'loop' : P2P(r) ? 'p2p' : 'broadcast'); }
-export function ospfCost(r, p, v) {
-  if (r.dev.hrp?.st === 'standby' && has(r.dev.cfg, 'hrp adjust ospf-cost enable')) return 65500;
+export function ospfCost(r, p, v, net) {
+  if (r.dev.hrp?.st === 'standby' && has(r.dev.cfg, v === 6 ? 'hrp adjust ospfv3-cost enable' : 'hrp adjust ospf-cost enable')) return 65500; if (net && has(r.node, 'ospf ldp-sync') && noLdp(net, r)) return 65535;
   const c = get(r.node, v === 6 ? 'ospfv3 cost' : 'ospf cost'); if (c) return c.v; if (r.kind === 'loop') return 0;
   const bw = r.kind === 'tunnel' || r.kind === 'dialer' || r.kind === 'vt' ? 0.064 : r.speed || (r.parent?.speed) || (r.kind === 'vlanif' ? 100 : 1000);
   return Math.max(1, Math.min(65535, Math.floor((get(p.node, 'bandwidth-reference')?.v ?? 100) / bw)));
@@ -193,6 +194,8 @@ const authOf = (d, a) => JSON.stringify(a ? (a.chain ? chainOf(d, a.chain) : a.k
 const shamHop = (p, r, x) => { const b = p.d.bgpv?.get(p.vpn)?.best?.get(rkey(r)); return b?.vpnimp && b.nha ? { ip: b.nha, rif: x.rif, lsp: b.nha, key: b.rd + '|' + rkey(r) } : { ip: x.ip, rif: x.rif }; };
 // loop-free alternate: a neighbour whose own way does not come back through this router
 function backup(p, r, id, tree, procs) { let best = null; for (const i of p.ifs) for (const n of i.nbr) { if (!n.ok || n.state !== 'Full' || r.nh.some(h => h.rif === i.r && (h.ip === n.j.me || h.ip === null))) continue; const a = i.area, t = tree(n.j.p, a), me = t.dist.get(id(p)), z = procs.find(q => q.rid === r.adv); if (!z || me === undefined) continue; const dn = t.dist.get(id(z)), own = tree(p, a).dist.get(id(z)); if (dn === undefined || own === undefined || dn >= me + own) continue; if (!best || i.cost + dn < best.c) best = { c: i.cost + dn, ip: n.j.me, rif: i.r }; } return best || undefined; }
+// "ldp-sync": a link whose LDP session is not up gets the largest cost
+const noLdp = (net, r) => !!r.dev.fib && has(r.node, 'mpls ldp') && !ldpSessions(net, r.dev).some(s => s.st === 'Operational' && s.via.some(v => v.r?.name === r.name));
 const areaKind = a => (get(a, 'nssa') ? 'nssa' : get(a, 'stub') ? 'stub' : 'normal');
 
 export function ospf(net, v = 4) {
@@ -218,7 +221,7 @@ export function ospf(net, v = 4) {
         const pre = v === 6 ? 'ospfv3 ' : 'ospf ', type = ospfNetType(r, v), an = p.areas.get(area).node;
         const hello = get(r.node, pre + 'timer hello')?.v ?? (type === 'p2mp' || type === 'nbma' ? 30 : 10);
         p.ifs.push({
-          p, d, r, area, ads, type, cost: ospfCost(r, p, v), pri: get(r.node, pre + 'dr-priority')?.v ?? 1, hello, dead: get(r.node, pre + 'timer dead')?.v ?? hello * 4,
+          p, d, r, area, ads, type, cost: ospfCost(r, p, v, net), pri: get(r.node, pre + 'dr-priority')?.v ?? 1, hello, dead: get(r.node, pre + 'timer dead')?.v ?? hello * 4,
           auth: authOf(d, get(r.node, pre + 'authentication-mode') ?? get(an, 'authentication-mode') ?? get(n, 'authentication-mode')), mtu: get(r.node, v === 6 ? 'ipv6 mtu' : 'mtu')?.v ?? 1500, chk: v === 6 ? !has(r.node, 'ospfv3 mtu-ignore') : has(r.node, 'ospf mtu-enable'), hide: has(r.node, pre + 'suppress-reachability') || has(n, 'suppress-reachability') && r.kind !== 'loop',
           silent: list(n, 'silent-interface ').some(s => s.if === r.name || (s.all && !list(n, 'undo silent-interface ').some(u => u.if === r.name))), nbr: [], me: v === 4 ? r.ip[0].a : r.ip6.find(x => x.ll)?.a, len: r.ip[0]?.l,
         });
@@ -390,7 +393,7 @@ export function isis(net, v = 4) {
       for (const r of d.ifs.values()) {
         const e = r.node && get(r.node, v === 6 ? 'isis ipv6 enable' : 'isis enable'); if (!e || (e.pid ?? 1) !== p.pid || !r.up || (r.vpn || null) !== p.vpn || (v === 6 ? !r.ip6.length : !r.ip.length)) continue;
         const cl = get(r.node, 'isis circuit-level')?.v || 'level-1-2', c = (v === 6 ? get(r.node, 'isis ipv6 cost')?.v : undefined) ?? get(r.node, 'isis cost')?.v ?? get(n, 'circuit-cost')?.v ?? (r.kind === 'loop' ? 0 : has(n, 'auto-cost enable') ? autoCost(n, r) : 10);
-        p.ifs.push({ p, d, r, cost: c, l1: p.level !== 'level-2' && cl !== 'level-2', l2: p.level !== 'level-1' && cl !== 'level-1', p2p: P2P(r) || has(r.node, 'isis circuit-type p2p'), pri: get(r.node, 'isis dis-priority')?.v ?? 64, silent: has(r.node, 'isis silent'), hide: has(r.node, 'isis suppress-reachability') || !!get(n, 'suppress-reachability') && r.kind !== 'loop', nbr: [] });
+        p.ifs.push({ p, d, r, cost: has(r.node, 'isis ldp-sync') && noLdp(net, r) ? 16777214 : c, l1: p.level !== 'level-2' && cl !== 'level-2', l2: p.level !== 'level-1' && cl !== 'level-1', p2p: P2P(r) || has(r.node, 'isis circuit-type p2p'), pri: get(r.node, 'isis dis-priority')?.v ?? 64, silent: has(r.node, 'isis silent'), hide: has(r.node, 'isis suppress-reachability') || !!get(n, 'suppress-reachability') && r.kind !== 'loop', nbr: [] });
       }
       procs.push(p);
     }

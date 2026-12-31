@@ -3,14 +3,17 @@ import { isTe, tePath } from './mpls.js';
 import { get, has, kids, list } from './config.js';
 import { same4, net4, bcast4, mask4, str4, parse4, parseMac, eui64, net6 } from './ip.js';
 import { flood, vlanifUp, ownMap } from './l2.js';
+import { bindings } from './guard.js';
 import { send, connect, lookup, natGlobals, tunnelEnds, isPublic, autoTun } from './l3.js';
 
 // ------------------------------------------------------------------ DHCP
-const poolFor = (d, a) => kids(d.cfg, 'pool').find(p => { const n = get(p, 'network'); return n && same4(n.ip, a, n.l) && !has(p, 'lock'); });
+const poolFor = (d, a, vpn) => kids(d.cfg, 'pool').find(p => { const n = get(p, 'network'); return n && same4(n.ip, a, n.l) && !has(p, 'lock') && (get(p, 'vpn-instance')?.x ?? null) === (vpn ?? null); });
+// what a pool tells besides the address: shown by "ipconfig /all" of the PC
+const extras = n => { const o = {}; for (const [k, l] of [['nbns-list', 'nbns'], ['next-server', 'next'], ['bootfile', 'boot'], ['sname', 'sname'], ['dns-suffix', 'suffix'], ['sip-server', 'sip'], ['domain-name', 'domain']]) { const e = n?.e[k]; if (e) o[l] = [e.t].flat()[0].slice(k.length + 1); } for (const x of list(n, 'option ')) o['option ' + x.n] = [n.e[x.key].t].flat()[0].replace(/^option \d+ /, ''); return o; };
 export function poolState(d, p) {
   const n = get(p, 'network'); if (!n) return { total: 0, used: [], ex: [] };
   const lo = net4(n.ip, n.l) + 1, hi = bcast4(n.ip, n.l) - 1, gw = get(p, 'gateway-list')?.l || [];
-  const ex = list(p, 'excluded-ip-address '), isEx = a => ex.some(x => a >= x.a && a <= (x.b ?? x.a));
+  const ex = list(p, 'excluded-ip-address '), sec = list(p, 'section '), res = list(p, 'reserved ip-address '), isEx = a => ex.some(x => a >= x.a && a <= (x.b ?? x.a)) || res.some(x => a >= x.a && a <= (x.b ?? x.a)) || sec.length > 0 && !sec.some(x => a >= x.a && a <= (x.b ?? x.a));
   const le = d.rt.leases.filter(x => x.pool === p.id);
   return { n, lo, hi, gw, isEx, le, total: Math.max(0, hi - lo + 1), exN: ex.reduce((s, x) => s + ((x.b ?? x.a) - x.a + 1), 0) };
 }
@@ -40,13 +43,13 @@ function serve(net, d, rif, mac, giaddr) {
     return { ip, l: a.l, gw: a.a, dns: get(rif.node, 'dhcp server dns-list')?.l || [], domain: get(rif.node, 'dhcp server domain-name')?.v, server: a.a, dev: d.id };
   }
   if (mode !== 'global') return null;
-  const p = poolFor(d, giaddr ?? rif.ip[0]?.a ?? 0); if (!p) return { nopool: true };
+  const p = poolFor(d, giaddr ?? rif.ip[0]?.a ?? 0, giaddr === undefined ? rif.vpn : null); if (!p) return { nopool: true };
   const s = poolState(d, p), own = d.own || new Map();
   const ip = lease(net, d, p.id, mac, { lo: s.lo, hi: s.hi, skip: x => s.gw.includes(x) || s.isEx(x) || own.has(x), binds: list(p, 'static-bind '), secs: days(p, 'lease') });
   if (ip === null) return { full: true };
   st.offer++; st.request++; st.ack++;
   const o43 = get(p, 'option 43');
-  return { ip, l: s.n.l, gw: s.gw[0] ?? 0, dns: get(p, 'dns-list')?.l || [], domain: get(p, 'domain-name')?.v, server: rif.ip[0]?.a, dev: d.id, ac: o43?.ip, pool: p.id };
+  return { ip, l: s.n.l, gw: s.gw[0] ?? 0, dns: get(p, 'dns-list')?.l || (has(p, 'import all') ? Object.values(d.rt.dhcpc).flatMap(x => x.dns || []) : []), domain: get(p, 'domain-name')?.v, more: extras(p), server: rif.ip[0]?.a, dev: d.id, ac: o43?.ip, pool: p.id };
 }
 // one DISCOVER from an interface: { ok, lease } or { why }
 export function dhcp(net, rif) {
@@ -56,7 +59,7 @@ export function dhcp(net, rif) {
     const d = h.rif.dev; if (!d.cfg || !h.rif.node || !h.rif.up) continue;
     const m = get(h.rif.node, 'dhcp select')?.v; if (!m) continue;
     if (!has(d.cfg, 'dhcp enable')) { why = 'dhcpoff'; continue; }
-    if (snooped(d, h) || stepsBlocked(h.step)) { why = 'snooping'; continue; }
+    if (snooped(d, h) || stepsBlocked(h.step)) { why = 'snooping'; continue; } if (tooMany(net, h.rif.kind === 'vlanif' && h.port ? { dev: d, inP: h.port, v: h.v, prev: h.step } : h.step, rif.mac)) { why = 'snoopmax'; continue; }
     if (m === 'relay') {
       const srv = [...list(h.rif.node, 'dhcp relay server-ip '), ...(get(h.rif.node, 'dhcp relay server-select') ? list(d.cfg.s['dhcpgroup ' + get(h.rif.node, 'dhcp relay server-select').g], 'dhcp-server ') : [])]; if (!srv.length) { why = 'norelay'; continue; }
       const gi = h.rif.ip[0]?.a; if (!gi) continue;
@@ -76,12 +79,14 @@ export function dhcp(net, rif) {
 }
 const snoopOn = (d, v) => has(d.cfg, 'dhcp snooping enable') && (list(d.cfg, 'dhcp snooping enable vlan ').some(x => x.l.includes(v)) || has(d.cfg.s['vlan ' + v], 'dhcp snooping enable'));
 function snooped() { return false; }
+// "dhcp snooping max-user-number": a port, a VLAN or the switch may have only so many clients
+function tooMany(net, step, mac) { for (let s = step; s; s = s.prev) { const d = s.dev; if (!d.cfg || !s.inP || !has(d.cfg, 'dhcp snooping enable')) continue; const l = bindings(net, d).filter(b => b.kind === 'dynamic' && b.mac !== mac), k = 'dhcp snooping max-user-number'; for (const [n, c] of [[d.cfg.s['if ' + s.inP.name], l.filter(b => b.if === s.inP.name)], [d.cfg.s['vlan ' + s.v], l.filter(b => b.v === s.v)], [d.cfg, l]]) { const m = get(n, k)?.x; if (m && c.length >= +m) return true; } } return false; }
 // DHCP snooping: a server behind an untrusted port of a snooping switch is not heard
 function stepsBlocked(step) {
   for (let s = step; s; s = s.prev) {
     const d = s.dev; if (d.kind !== 'switch' || !s.outP) continue; const n = d.cfg.s['if ' + s.outP.name]; const tr = get(n, 'eth-trunk'); const m = tr ? d.cfg.s['if Eth-Trunk' + tr.id] : n;
     const on = has(d.cfg, 'dhcp snooping enable') && (snoopOn(d, s.v) || has(m, 'dhcp snooping enable') || (s.inP && has(d.cfg.s['if ' + s.inP.name], 'dhcp snooping enable')));
-    if (on && !has(m, 'dhcp snooping trusted')) return true;
+    if (on && !has(m, 'dhcp snooping trusted') && !list(d.cfg.s['vlan ' + s.v], 'dhcp snooping trusted interface').some(x => x.x === (s.outP?.name))) return true;
   }
   return false;
 }
@@ -117,7 +122,7 @@ export function pppLinks(net) {
     if (l.a.t !== 'Serial' || !l.a.up) continue;
     const x = l.a.dev.ifs.get(l.a.name), y = l.b.dev.ifs.get(l.b.name); if (!x || !y || !x.node || !y.node) continue;
     let bad = encap(x) !== encap(y) ? 'encap' : null;
-    if (!bad && encap(x) === 'ppp') bad = auth(x.dev, x.node, y.dev, y.node) || auth(y.dev, y.node, x.dev, x.node);
+    if (!bad && encap(x) === 'fr') { const t = r => Object.keys(get(r.node, 'fr interface-type') || { dte: 1 }).find(k => ['dce', 'dte', 'nni'].includes(k)), a = t(x), b = t(y); if (!(a === 'dce' && b === 'dte' || a === 'dte' && b === 'dce' || a === 'nni' && b === 'nni')) bad = 'frtype'; } if (!bad && encap(x) === 'ppp') bad = auth(x.dev, x.node, y.dev, y.node) || auth(y.dev, y.node, x.dev, x.node);
     for (const [a, b] of [[x, y], [y, x]]) {
       a.lp = bad; a.up = !bad; if (bad || encap(a) !== 'ppp') continue;
       if (has(a.node, 'ip address ppp-negotiate')) { const g = giveAddr(b); a.ip = g ? [{ a: g, l: 32, dyn: true }] : []; a.dev.rt.ppp[a.name] = g ? { ip: g } : undefined; }
@@ -270,15 +275,16 @@ export function ra(net) {
 
 // ------------------------------------------------------------------ names and servers
 export const WORLD = { 'google.com': '142.250.181.238', 'www.google.com': '142.250.181.238', 'dns.google': '8.8.8.8', 'one.one.one.one': '1.1.1.1', 'huawei.com': '121.37.49.12', 'www.huawei.com': '121.37.49.12', 'example.kz': '91.185.10.34', 'www.example.kz': '91.185.10.34', 'github.com': '140.82.121.4', 'pool.ntp.org': '80.241.0.72' };
-export function resolve(net, d, name) {
-  const a = parse4(name); if (a !== null) return { ip: a };
+export function resolve(net, d, name, dep = 0) {
+  const a = parse4(name); if (a !== null) return { ip: a }; if (!dep && !name.includes('.')) { const sx = d.cfg ? list(d.cfg, 'dns domain').map(x => x.x) : [d.rt.dhcpc?.[d.ports[0].name]?.domain]; for (const x of sx) if (x) { const r = resolve(net, d, `${name}.${x}`, 1); if (r.ip !== undefined) return r; } }
   const servers = d.kind === 'host' ? (d.host.dhcp ? d.rt.dhcpc[d.ports[0].name]?.dns || [] : [d.host.dns, d.host.dns2].filter(Boolean)) : list(d.cfg, 'dns server ').map(x => x.ip);
-  if (d.cfg) { const h = get(d.cfg, 'ip host ' + name); if (h) return { ip: h.ip }; if (!has(d.cfg, 'dns resolve')) return { why: 'dnsoff' }; }
+  if (d.cfg) { const h = get(d.cfg, 'ip host ' + name); if (h) return { ip: h.ip }; if (!dep && !has(d.cfg, 'dns resolve')) return { why: 'dnsoff' }; }
   if (!servers.length) return { why: 'nodns' };
   let why = 'dnspath';
   for (const s of servers) {
     const t = connect(net, d, s, 53, { proto: 'udp' }); if (!t.ok) continue;
     const o = t.dev; if (o.kind === 'cloud' && isPublic(s)) { const w = WORLD[name.toLowerCase()]; if (w) return { ip: parse4(w), server: s }; why = 'noname'; continue; }
+    if (o.cfg && dep < 4 && (has(o.cfg, 'dns proxy enable') || has(o.cfg, 'dns relay enable'))) { const h = get(o.cfg, 'ip host ' + name), px = has(o.cfg, 'dns proxy enable'), r = h && px ? { ip: h.ip } : list(o.cfg, 'dns server ').length ? resolve(net, o, name, dep + 1) : { why: 'dnspath' }; if (r.ip !== undefined) return { ip: r.ip, server: s, dev: o }; const sp = get(o.cfg, 'dns spoofing')?.ip; if (sp !== undefined && ['dnspath', 'nodns'].includes(r.why)) return { ip: sp, server: s, dev: o }; why = r.why || why; continue; }
     const z = o.host?.svc?.dns; if (!z?.on) { why = 'dnsstopped'; continue; }
     const r = z.rec.find(x => x.n.toLowerCase() === name.toLowerCase()); if (r) return { ip: r.ip, server: s, dev: o };
     why = 'noname';

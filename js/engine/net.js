@@ -1,11 +1,12 @@
 // The network: devices, cables, power, and the loop that brings every protocol to its converged state.
 import { MODELS, ALIAS, portsOf, cableFor, hasCli } from './catalog.js';
 import { copy, put, child, has, get, kids, configText } from './config.js';
-import { buildIfs, spanningTree, peer, loops } from './l2.js';
+import { buildIfs, spanningTree, peer, loops, flood } from './l2.js';
 import { directRoutes, staticRoutes, select, ospf, isis, rip, nqaUp, bfdUp, ipLinkUp } from './routing.js';
 import { dampen, bgp, vpnPath } from './bgp.js';
 import { monitorLink, dynamicVlans, rings, loopGuard, nac } from './guard.js';
 import { load, hasLoad } from './qos.js';
+import { queue, deliver, planned, ipConflicts } from './mgmt.js';
 import { mcast } from './mcast.js';
 import { hrp } from './ha.js';
 import { vxlan } from './vxlan.js';
@@ -104,13 +105,14 @@ export class Net {
 
   // ---------------------------------------------------------------- convergence
   sync() {
+    planned(this); if (this.mail?.length && !this.dirty && !this.busy) deliver(this);
     const sig = this.devices.map(d => (this.running(d) ? 1 : 0)).join('');
     if (!this.dirty && sig === this.runSig) return;
     this.runSig = sig; this.dirty = false; this.gen++; this.busy = true;
     for (let k = 0; k < 4; k++) {
       this.converge(); const ch = dhcpClients(this), dm = dampen(this); if (!nac(this) && !ch && !dm) break; this.dirty = false;
     }
-    mcast(this); if (hasLoad(this) || this.qos?.flows.length) load(this); this.busy = false; this.events(); this.emit('sync');
+    mcast(this); if (hasLoad(this) || this.qos?.flows.length) load(this); this.busy = false; this.events(); ipConflicts(this, flood); deliver(this); this.emit('sync');
   }
   converge() {
     for (const d of this.devices) { d.mon = null; if (d.ifs) d.blk = null; }
@@ -139,7 +141,7 @@ export class Net {
   owner(ip) { for (const d of this.devices) if (d.own?.has(ip)) return d; return null; }
 
   // ---------------------------------------------------------------- console messages of a device
-  log(d, mod, lv, name, msg) { this.emit('log', { d, mod, lv, name, msg, t: Date.now() }); (d.logbuf ??= []).push({ mod, lv, name, msg, t: Date.now() }); if (d.logbuf.length > 200) d.logbuf.shift(); }
+  log(d, mod, lv, name, msg) { if (this.mail !== null) queue(this, { d, mod, lv, name, msg, t: Date.now() }); this.emit('log', { d, mod, lv, name, msg, t: Date.now() }); (d.logbuf ??= []).push({ mod, lv, name, msg, t: Date.now() }); if (d.logbuf.length > 200) d.logbuf.shift(); }
   events() {
     for (const d of this.devices) {
       if (!d.cfg || !d.ifs) continue; const run = this.running(d), was = d.seen, now = { if: {}, ospf: {}, bgp: {}, vrrp: {}, epoch: d.epoch };

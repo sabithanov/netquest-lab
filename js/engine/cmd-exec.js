@@ -1,5 +1,7 @@
 // Commands that do something at once: moving between views, save, reboot, ping, tracert, telnet, files, reset.
 import { remoteAaa } from './aaa.js';
+import { userOk } from './mgmt.js';
+import { acl } from './l3.js';
 import { def, Vrp } from './vrp.js';
 import { put, del, get, has, kids, list, configText, copy } from './config.js';
 import { strIp, str4 } from './ip.js';
@@ -95,17 +97,18 @@ export function login(d, svc, mode, u, p, net) {
   const v = d.cfg.s['uivty 1'], lv0 = get(v, 'user privilege level')?.v ?? 0; if (mode === 'none') return { ok: true, lv: lv0 };
   if (mode === 'password') { const x = get(v, 'set authentication password'); return x && pwEq(x.v, p) ? { ok: true, lv: lv0 } : { ok: false }; }
   if (net) { const r = remoteAaa(net, d, u, p); if (r) return r.ok ? { ok: true, lv: r.lv ?? 15, by: r.by } : { ok: false, by: r.by }; }
-  const x = get(d.cfg.s['aaa 1'], 'local-user ' + u); if (!x || !pwEq(x.pass, p) || x.block || !(x.svc || []).includes(svc)) return { ok: false };
+  const x = get(d.cfg.s['aaa 1'], 'local-user ' + u); if (!x || !pwEq(x.pass, p) || !userOk(d, x) || !(x.svc || []).includes(svc)) return { ok: false };
   if (svc === 'ssh') { const q = get(d.cfg, 'ssh user ' + u), df = get(d.cfg, 'ssh authentication-type default'); const t = q?.auth || (df ? (df.all ? 'all' : 'password') : null); if (!['password', 'all', 'password-rsa'].includes(t)) return { ok: false, why: 'sshuser' }; if (q?.svc && !['stelnet', 'all'].includes(q.svc)) return { ok: false, why: 'sshsvc' }; }
   return { ok: true, lv: x.lv ?? 0 };
 }
 // used by VRP devices and by the PCs
 export function* remote(s, net, d, dst, svc, o = {}) {
-  const T = str4(dst), src = o.src, vrp = o.vrp !== false; net.sync();
+  const T = str4(dst), vrp = o.vrp !== false, port = o.port ?? (svc === 'telnet' ? 23 : 22); net.sync(); const cs = d.cfg && get(d.cfg, `${svc === 'telnet' ? 'telnet' : 'ssh'} client-source`)?.if, src = o.src ?? (cs ? d.ifs.get(cs)?.ip[0]?.a : undefined);
   if (vrp && svc === 'telnet') { s.p('  Press CTRL_] to quit telnet mode'); s.p(`  Trying ${T} ...`); } else if (vrp) { s.p(`Trying ${T} ...`); s.p('Press CTRL+K to abort'); }
-  const t = connect(net, d, dst, svc === 'telnet' ? 23 : 22, { src }); net.emit('packet', { from: d, r: t, kind: svc }); yield 300;
+  const t = connect(net, d, dst, port, { src }); net.emit('packet', { from: d, r: t, kind: svc }); yield 300;
   const bad = m => { s.err(vrp ? (svc === 'telnet' ? "  Error: Can't connect to the remote host" : 'Error: Failed to connect to the remote host.') : `${svc}: connect to host ${T}: ${m}`); };
   if (!t.ok) { yield 900; bad('Connection timed out'); net.emit('fail', { d, dst, r: t }); return null; } const r = t.dev; if (!r.cfg) { bad('Connection refused'); return null; }
+  if ((get(r.cfg, `${svc} server port`)?.v ?? (svc === 'telnet' ? 23 : 22)) !== port) { bad('Connection refused'); return null; } const sa = get(r.cfg, `${svc} server acl`)?.x; if (sa && acl(r, sa, { src: t.src, dst, proto: 'tcp', dp: port }) !== 'permit') { bad('Connection refused'); return null; }
   const c = vtyCheck(net, r, svc); if (c.why) { if (c.why === 'refused') { bad('Connection refused'); return null; } if (vrp) s.p(`  Connected to ${T} ...`); yield 200; s.err(vrp ? '  Error: The remote host closed the connection.' : `Connection closed by ${T}`); s.hint?.(c.why, r); return null; }
   s.p(vrp ? `${svc === 'telnet' ? '  ' : ''}Connected to ${T} ...` : ''); let user = o.user, ok = null;
   if (svc === 'ssh') { if (user === undefined) user = yield* s.ask('Please input the username:'); const kn = (d.known ??= {}); if (!kn[T]) { if (vrp) { if (!has(d.cfg, 'ssh client first-time enable')) { s.err("Error: Failed to verify the server's public key."); s.p('Please run the command "ssh client first-time enable"to enable the first-time access function and try again.'); return null; } s.p('The server is not authenticated. Continue to access it? (y/n)[n]:y'); s.p("Save the server's public key? (y/n)[n]:y"); s.p(`The server's public key will be saved with the name ${T}. Please wait...`); yield 300; } kn[T] = true; } }
@@ -115,11 +118,11 @@ export function* remote(s, net, d, dst, svc, o = {}) {
     if (c.mode === 'aaa' && svc === 'telnet') u = yield* s.ask('Username:'); const p = yield* s.ask(svc === 'ssh' ? (vrp ? 'Enter password:' : `${u}@${T}'s password:`) : 'Password:', true); const x = login(r, svc, c.mode, u, p, net); if (x.ok) { ok = x; user = u; } else { yield 300; s.err(svc === 'ssh' && !vrp ? 'Permission denied, please try again.' : c.mode === 'aaa' ? 'Error: Local authentication is rejected' : 'Error: Failed to authenticate.'); }
   }
   if (!ok) { s.p(vrp ? '  The connection was closed by the remote host' : `${user}@${T}: Permission denied.`); return null; }
-  const v = new Vrp(net, r, { via: svc, from: t.src, user, level: ok.lv }); s.p('Info: The max number of VTY users is 5, and the number'); s.p('      of current VTY users on line is 1.'); s.p(`      The current login time is ${new Date().toISOString().slice(0, 19).replace('T', ' ')}.`); s.push?.(v); net.emit('login', { d: r, svc, from: d });
+  const v = new Vrp(net, r, { via: svc, from: t.src, user, level: ok.lv }); s.p('Info: The max number of VTY users is 5, and the number'); s.p('      of current VTY users on line is 1.'); s.p(`      The current login time is ${new Date().toISOString().slice(0, 19).replace('T', ' ')}.`); s.push?.(v); net.emit('login', { d: r, svc, from: d }); const ae = get(r.cfg.s['uivty 1'], 'auto-execute command')?.x; if (ae) { v.out = x => s.out?.(x); const g = v.run(ae); let q = g.next(); while (!q.done && !q.value?.ask) { yield q.value; q = g.next(); } }
   return v;
 }
-def('user', 'telnet [-a <src:ip>] <ip:ip> [<port:int>]', function* (s, a) { if (a.src !== undefined && !s.d.own.has(a.src)) { s.err('Error: The source address does not belong to this device.'); return; } yield* remote(s, s.net, s.d, a.ip, 'telnet', { src: a.src }); });
-def('user sys', 'stelnet [-a <src:ip>] <ip:ip> [<port:int>]', function* (s, a) { yield* remote(s, s.net, s.d, a.ip, 'ssh', { src: a.src }); });
+def('user', 'telnet [-a <src:ip>] <ip:ip> [<port:int>]', function* (s, a) { if (a.src !== undefined && !s.d.own.has(a.src)) { s.err('Error: The source address does not belong to this device.'); return; } yield* remote(s, s.net, s.d, a.ip, 'telnet', { src: a.src, port: a.port }); });
+def('user sys', 'stelnet [-a <src:ip>] <ip:ip> [<port:int>]', function* (s, a) { yield* remote(s, s.net, s.d, a.ip, 'ssh', { src: a.src, port: a.port }); });
 def('user sys', '{ssh|sftp|scp} <x:text>', (s, a, t) => { s.out?.(`[NetQuest Lab] "${t}": use "stelnet <address>" for SSH; SFTP and SCP are not simulated.`, 'note'); });
 
 // ---------------------------------------------------------------- FTP and TFTP clients

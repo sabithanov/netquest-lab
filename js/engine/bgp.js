@@ -80,7 +80,7 @@ export function bgp(net) {
       o.nha = r.local || r.vpnimp || (p.nhl && !(r.ibgp && k === 'i')) ? self : r.nha; if (p.nhl && f === 'vpnv4' && !p.rr) o.nha = self; o.lp = r.lp; if (k === 'c') { o.cp = [b.as, ...o.cp]; o.cl = []; }
     } else {
       const me = s.p.fake ?? b.cid ?? b.as; let path = p.pubas ? r.path.filter(a => a < 64512 || a > 65534) : r.path; if (p.subas) path = path.map(a => (a === s.p.as ? me : a));
-      o.path = [me, ...path]; o.cp = []; o.nha = p.nhinv && !r.local ? r.nha : self; o.lp = undefined; o.med = r.local || r.setmed || r.vpnimp ? r.med : 0; o.cl = [];
+      o.path = [me, ...path]; o.cp = []; o.nha = p.nhinv && !r.local ? r.nha : self; o.lp = undefined; o.med = r.local || r.setmed || r.vpnimp ? r.med : 0; o.cl = []; if (b.d.hrp?.st === 'standby' && has(b.d.cfg, 'hrp adjust bgp-cost enable')) o.med = (o.med || 0) + 100;
     }
     for (const x of Object.values(p.exp || {})) { if (x.rp) { const m0 = o.med; o = policy(b.d, x.rp, { ...o, cost: o.med }); if (!o) return null; if (o.med === undefined) o.med = m0; } else if (!filterOut(b.d, x, o)) return null; }
     if (get(af, 'filter-policy export') && !filterOut(b.d, get(af, 'filter-policy export'), o)) return null;

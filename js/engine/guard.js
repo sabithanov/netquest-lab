@@ -5,6 +5,7 @@ import { peer, rifOf, stpOn, carries, forwarding, linkType, pvidOf, loops, trunk
 import { lookup } from './l3.js';
 import { net4, same4 } from './ip.js';
 import { askServer } from './aaa.js';
+import { userOk } from './mgmt.js';
 
 const N = (d, i) => d.cfg?.s['if ' + i], up = (d, i) => !!d.ifs?.get(i)?.up;
 // "1 3 to 5" -> [1, 3, 4, 5]
@@ -113,7 +114,7 @@ export function nacOf(d, n) {                                                   
 }
 export function aaaCheck(net, d, user, pass, svc, dom) {                           // local database, RADIUS, HWTACACS or none, by the domain of the user
   const a = d.cfg.s['aaa 1'], dn = user.includes('@') ? user.slice(user.lastIndexOf('@') + 1) : dom || get(d.cfg, 'domain')?.v || 'default', D = a?.s['domain ' + dn] || a?.s['domain default'], sch = /authentication-scheme (\S+)/.exec(D?.e['authentication-scheme']?.t || '')?.[1] || 'default', ms = (a?.s['scheme authentication-scheme ' + sch]?.e['authentication-mode']?.t || 'authentication-mode local').split(' ').slice(1);
-  for (const m of ms) { if (m === 'none') return { ok: true, by: 'none', dom: dn }; if (m === 'local') { const u = get(a, 'local-user ' + user) || get(a, 'local-user ' + user.replace(/@.*/, '')); return { ok: !!u && u.pass === pass && (!u.svc?.length || u.svc.includes(svc)) && u.state !== 'block', by: 'local', dom: dn }; } const k = m === 'radius' ? 'radius' : 'hwtacacs', T = new RegExp(`${k}-server (?:group )?(\\S+)`).exec(D?.e[k + '-server']?.t || '')?.[1]; if (!T) continue; const r = askServer(net, d, k, T, user, pass); if (r.st === 'ok') return { ok: true, by: k, dom: dn }; if (r.st === 'reject') return { ok: false, by: k, dom: dn }; } return { ok: false, by: 'timeout', dom: dn };
+  for (const m of ms) { if (m === 'none') return { ok: true, by: 'none', dom: dn }; if (m === 'local') { const u = get(a, 'local-user ' + user) || get(a, 'local-user ' + user.replace(/@.*/, '')); return { ok: !!u && u.pass === pass && (!u.svc?.length || u.svc.includes(svc)) && userOk(d, u), by: 'local', dom: dn }; } const k = m === 'radius' ? 'radius' : 'hwtacacs', T = new RegExp(`${k}-server (?:group )?(\\S+)`).exec(D?.e[k + '-server']?.t || '')?.[1]; if (!T) continue; const r = askServer(net, d, k, T, user, pass); if (r.st === 'ok') return { ok: true, by: k, dom: dn }; if (r.st === 'reject') return { ok: false, by: k, dom: dn }; } return { ok: false, by: 'timeout', dom: dn };
 }
 export const macName = (mac, f) => { const x = mac.replace(/-/g, ''); if (f?.x && /fixed (\S+)/.test(f.x)) return /fixed (\S+)/.exec(f.x)[1]; return /with-hyphen/.test(f?.x || '') ? (/normal/.test(f.x) ? x.replace(/(..)(?!$)/g, '$1-') : x.replace(/(....)(?!$)/g, '$1-')) : x; };
 export function nac(net) {                                                          // result: the set of admitted users changed

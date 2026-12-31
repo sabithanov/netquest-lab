@@ -3,6 +3,7 @@ import { get, has, list } from './config.js';
 import { peer, rifOf, egress } from './l2.js';
 import { acl, mqcFind } from './l3.js';
 import { parse4 } from './ip.js';
+import { flowSeen } from './mgmt.js';
 
 const MAX = 600, put = (a, x) => { a.push(x); if (a.length > MAX) a.splice(0, a.length - MAX); };
 export const observer = (d, n) => { const o = get(d.cfg, 'observe-port ' + (n ?? 1)); return o ? d.ports.find(p => p.name === o.x) : null; };
@@ -13,7 +14,7 @@ function copies(d, port, dir, q) {                                              
   } return o;
 }
 export function tap(net, a, b, t) {
-  if (!t.q) return; const ra = a.dev.cfg && rifOf(a), tag = ra?.l2 ? (t.v ? (egress(ra, t.v, []) || [])[0] : undefined) : t.v; for (const [port, dir] of [[a, 'out'], [b, 'in']]) { const d = port.dev; if (port.cap) put(port.cap, { t: net.now(), dir, q: t.q, sm: t.sm, dm: t.dm, v: tag }); if (!d.cfg || d.kind === 'ap' || !Object.keys(d.cfg.e).some(k => k.startsWith('observe-port'))) continue; for (const n of copies(d, port, dir, t.q)) { const p = observer(d, n), h = p?.link && p.up ? peer(p)?.dev : null; if (h?.kind === 'host') put(h.rt.cap ??= [], { t: net.now(), dir, q: t.q, sm: t.sm, dm: t.dm, v: tag, at: `${d.name} ${port.short}` }); } }
+  if (!t.q) return; flowSeen(a.dev, a, 'outbound', t.q, 1, 98); flowSeen(b.dev, b, 'inbound', t.q, 1, 98); const ra = a.dev.cfg && rifOf(a), tag = ra?.l2 ? (t.v ? (egress(ra, t.v, []) || [])[0] : undefined) : t.v; for (const [port, dir] of [[a, 'out'], [b, 'in']]) { const d = port.dev; if (port.cap) put(port.cap, { t: net.now(), dir, q: t.q, sm: t.sm, dm: t.dm, v: tag }); if (!d.cfg || d.kind === 'ap' || !Object.keys(d.cfg.e).some(k => k.startsWith('observe-port'))) continue; for (const n of copies(d, port, dir, t.q)) { const p = observer(d, n), h = p?.link && p.up ? peer(p)?.dev : null; if (h?.kind === 'host') put(h.rt.cap ??= [], { t: net.now(), dir, q: t.q, sm: t.sm, dm: t.dm, v: tag, at: `${d.name} ${port.short}` }); } }
 }
 
 // ------------------------------------------------------------------ the list in a file that Wireshark opens (.pcap)

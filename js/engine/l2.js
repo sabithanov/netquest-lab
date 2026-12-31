@@ -21,7 +21,7 @@ export function buildIfs(net) {
     if (d.kind === 'host' || d.kind === 'cloud' || d.kind === 'ap') hostIfs(net, d);
     else if (d.kind !== 'hub') cliIfs(net, d);
   }
-  for (const d of net.devices) if (d.cfg) trunks(d);
+  for (const d of net.devices) if (d.cfg) trunks(d, net); for (const d of net.devices) if (d.cfg) for (const r of d.ifs.values()) { const m = get(r.node, 'mac-address')?.x; if (m && !r.l2) r.mac = m; }
   for (const d of net.devices) if (d.cfg) for (const r of d.ifs.values()) { const v = get(r.node, 'ip binding vpn-instance')?.v; r.vpn = v && d.cfg.s['vpn ' + v] ? v : null; }
   for (const d of net.devices) if (d.cfg) { d.vl = new Set([1, ...(get(d.cfg, 'vlan batch')?.l || [])]); superVlans(d); }
 }
@@ -106,15 +106,15 @@ function cliIfs(net, d) {
 }
 
 // ------------------------------------------------------------------ Eth-Trunk
-function trunks(d) {
+function trunks(d, net) {
   for (const t of d.ifs.values()) if (t.kind === 'trunk') {
     t.mem = [...d.ifs.values()].filter(r => r.kind === 'phy' && r.tr === t.id);
     const sysPri = x => get(x.cfg, 'lacp priority')?.v ?? 32768;
     let sel = t.admin && !d.rt.err[t.name] && !d.mon?.has(t.name) ? t.mem.filter(m => m.up) : [];
     if (t.lacp) {
       sel = sel.filter(m => { const q = peer(m.port), e = get(q.dev.cfg?.s['if ' + q.name], 'eth-trunk'); return e && get(q.dev.cfg.s['if Eth-Trunk' + e.id], 'mode')?.v === 'lacp' && !has(q.dev.cfg.s['if Eth-Trunk' + e.id], 'shutdown'); });
-      const tid = m => { const q = peer(m.port); return q.dev.id + '#' + get(q.dev.cfg.s['if ' + q.name], 'eth-trunk').id; };
-      if (sel.length) { const main = tid(sel[0]); sel = sel.filter(m => tid(m) === main); }
+      const tid = m => { const q = peer(m.port); return pairId(net, q, get(q.dev.cfg.s['if ' + q.name], 'eth-trunk').id); };
+      if (sel.length) { const main = tid(sel[0]); sel = sel.filter(m => tid(m) === main); if (/#e/.test(main)) { const pr = m => { const q = peer(m.port).dev, id = main.split('#e')[1]; return [get(q.cfg.s['gen e-trunk ' + id], 'priority')?.x ?? 100, q.mac]; }, best = sel.reduce((a, b) => (pr(b)[0] < pr(a)[0] || pr(b)[0] === pr(a)[0] && pr(b)[1] < pr(a)[1] ? b : a)); sel = sel.filter(m => peer(m.port).dev === peer(best.port).dev); } }
       // the side with the lower system priority (then the lower MAC) decides which links are active
       const mx = Math.min(get(t.node, 'max active-linknumber')?.v ?? 8, sel.length ? (peerTrunkMax(sel[0])) : 8);
       if (sel.length > mx) {
@@ -221,7 +221,13 @@ export function portCost(r, inst) {
 }
 const portPri = (r, inst) => get(r.node, inst ? `stp instance ${inst} port priority` : 'stp port priority')?.v ?? 128;
 const cmpPid = (a, b, inst) => portPri(a, inst) - portPri(b, inst) || a.idx - b.idx;
-const stpPort = r => r.up && !has(r.node, 'stp disable');
+const stpPort = r => r.up && !has(r.node, 'stp disable') && !has(r.node, 'stp bpdu-filter enable');
+export const edged = r => get(r.node, 'stp edged-port')?.v === 'enable' || get(r.node, 'stp edged-port')?.v !== 'disable' && has(r.dev.cfg, 'stp edged-port default');
+// the timers of the tree are those of the root bridge
+export const stpTimes = d => { const g = (k, v) => get(d.cfg, 'stp timer ' + k)?.v !== undefined ? get(d.cfg, 'stp timer ' + k).v / 100 : v; return { h: g('hello', 2), m: g('max-age', 20), f: g('forward-delay', 15), hop: get(d.cfg, 'stp max-hops')?.v ?? 20 }; };
+// two switches of one M-LAG or E-Trunk look like one partner
+const pairId = (net, q, id) => { const n = q.dev.cfg.s['if Eth-Trunk' + id], m = get(n, 'dfs-group'), e = get(n, 'e-trunk'); if (!m && !e) return q.dev.id + '#' + id; const key = m ? 'dfs-group ' + m.g : 'e-trunk ' + e.v, tag = m ? 'm' + m.m : 'e' + e.v, my = q.dev.cfg.s['gen ' + key]; if (!my) return q.dev.id + '#' + id; const o = net.devices.find(x => x !== q.dev && x.cfg && net.running(x) && x.cfg.s['gen ' + key] && kids(x.cfg, 'if').some(z => m ? get(z, 'dfs-group')?.m === m.m && get(z, 'dfs-group').g === m.g : get(z, 'e-trunk')?.v === e.v) && facing(q.dev.cfg.s['gen ' + key], x.cfg.s['gen ' + key], m)); return o ? [q.dev.id, o.id].sort().join() + '#' + tag : q.dev.id + '#' + id; };
+const facing = (a, b, m) => { const s = k => n => get(n, k); if (m) return get(a, 'source ip')?.x !== undefined && get(b, 'source ip')?.x !== undefined; const p = s('peer-address'); return !!p(a) && !!p(b) && p(a).x === p(b).y && p(a).y === p(b).x; };
 
 // the other bridge ports on the same wire (a hub joins many)
 function segment(r) {
@@ -242,7 +248,7 @@ export function spanningTree(net) {
   for (const d of br) for (const r of d.bports) if (stpPort(r)) seg.set(r, segment(r));
   // a BPDU on an edge port of a switch with BPDU protection shuts the port down
   let err = false;
-  for (const [r, s] of seg) if (s.length && has(r.dev.cfg, 'stp bpdu-protection') && get(r.node, 'stp edged-port')?.v === 'enable' && r.port) { r.dev.rt.err[r.name] = 'bpdu-protection'; err = true; }
+  for (const [r, s] of seg) if (s.length && has(r.dev.cfg, 'stp bpdu-protection') && edged(r) && r.port) { r.dev.rt.err[r.name] = 'bpdu-protection'; err = true; }
   if (err) return true;
   const insts = new Set([0]); for (const d of br) for (const i of Object.keys(d.region.map)) insts.add(+i);
   for (const inst of insts) {
@@ -296,7 +302,7 @@ export function spanningTree(net) {
 }
 export function forwarding(d, r, v) {
   const b = d.blk?.get(r.name); if (b && b.some(x => (x.vl ? x.vl.has(v) : !x.inst || x.inst.has(instOf(d, v))))) return false;
-  if (!stpOn(d) || has(r.node, 'stp disable')) return true;
+  if (!stpOn(d) || has(r.node, 'stp disable') || has(r.node, 'stp bpdu-filter enable')) return true;
   const s = d.stp[instOf(d, v)] || d.stp[0], p = s?.ports.get(r.name);
   return !p || p.st === 'FORWARDING';
 }
@@ -392,7 +398,7 @@ export function flood(net, src) {
 export function loops(net) {
   const bad = new Set(), sw = net.devices.filter(d => net.running(d) && d.kind === 'switch');
   const vl = new Set(); for (const d of sw) for (const v of d.vl) vl.add(v);
-  if (!sw.some(d => !stpOn(d) || d.bports.some(r => has(r.node, 'stp disable')))) return [];
+  if (!sw.some(d => !stpOn(d) || d.bports.some(r => has(r.node, 'stp disable') || has(r.node, 'stp bpdu-filter enable')))) return [];
   for (const v of vl) {
     const up = new Map(sw.map(d => [d, d])), find = x => { while (up.get(x) !== x) x = up.get(x); return x; }, used = new Set();
     for (const l of net.links) {

@@ -42,7 +42,7 @@ export function set(views, pattern, o = {}) {
     def(views, up, (s, a) => {
       const n = o.node ? o.node(s, a) : s.node; if (!n) return; let hit = false; const all = Object.keys(n.e);
       if (own) hit = del(n, fill(key, a));
-      else { const want = a.rest ? `${kb} ${a.rest}` : null; for (const x of all) if (x === kb || x.startsWith(kb + ' ')) if (!want || x === kb || x === want || x.startsWith(want + ' ')) hit = del(n, x) || hit; }
+      else { const want = a.rest ? `${kb} ${a.rest}` : null; for (const x of all) if (x === kb || x.startsWith(kb + ' ')) if (!want || x === kb || x === want || x.startsWith(want + ' ') || [n.e[x].t].flat().some(t => t === want || t.startsWith(want + ' '))) hit = del(n, x) || hit; }
       if (!hit) { s.info('The configuration does not exist.'); return; }
       o.off?.(s, a); s.changed();
     }, { when: o.when, os: o.os, auto: true });
@@ -53,8 +53,15 @@ export function set(views, pattern, o = {}) {
 export const MISS = [];                                                          // names that no longer fit; the tests want this list empty
 const over = (c, vs) => c.v.some(v => vs.includes(v)), same = (c, p) => (p instanceof RegExp ? p.test(c.p) : c.p === p);
 export function live(views, pats, o = {}) { const vs = views.split(' '); for (const p of [pats].flat()) { let n = 0; for (const c of CMDS) if (over(c, vs) && same(c, p)) { n++; if (c.note) { c.note = false; if (o.shown) c.shown = o.shown; } } if (!n) MISS.push(`live ${views}: ${p}`); } }
-export function retire(views, pats) { const vs = views.split(' '); for (const p of [pats].flat()) { let n = 0; for (const c of [...CMDS]) if (over(c, vs) && same(c, p) && (c.note || !(p instanceof RegExp))) { n++; c.v = c.v.filter(v => !vs.includes(v)); for (const v of vs) if (BYVIEW.has(v)) BYVIEW.set(v, BYVIEW.get(v).filter(x => x !== c)); if (!c.v.length) CMDS.splice(CMDS.indexOf(c), 1); } if (!n) MISS.push(`retire ${views}: ${p}`); } }
+export function retire(views, pats) { const vs = views.split(' '); for (const p of [pats].flat()) { let n = 0; for (const c of [...CMDS]) if (over(c, vs) && same(c, p) && (c.note || !(p instanceof RegExp))) { n++; c.v = c.v.filter(v => !vs.includes(v)); for (const v of vs) if (BYVIEW.has(v)) BYVIEW.set(v, BYVIEW.get(v).filter(x => x !== c)); if (!c.v.length) CMDS.splice(CMDS.indexOf(c), 1); const u = !c.auto && CMDS.find(x => x.auto && over(x, vs) && (x.p === `undo ${lead(c.p)} [<rest:text>]` || x.p === 'undo ' + c.p)); if (u) { u.v = u.v.filter(v => !vs.includes(v)); for (const v of vs) if (BYVIEW.has(v)) BYVIEW.set(v, BYVIEW.get(v).filter(x => x !== u)); if (!u.v.length) CMDS.splice(CMDS.indexOf(u), 1); } } if (!n) MISS.push(`retire ${views}: ${p}`); } }
 export function unlist(...words_) { for (const w of words_) { let n = 0; for (const c of [...CMDS]) { const m = /^display ((?:[a-z0-9-]+ )?)\{([^{}]+)\}(.*)$/.exec(c.p); if (!m || !c.generic) continue; const l = m[2].split('|'); if (!l.includes(w)) continue; n++; const q = l.filter(x => x !== w); if (!q.length) { retire(c.v.join(' '), c.p); continue; } c.p = `display ${m[1]}{${q.join('|')}}${m[3]}`; c.nfa = compile(c.p); c.w = heads(c.nfa); } if (!n) MISS.push('unlist ' + w); } }
+// run more after a display command; values that only "display" shows are printed there as they were typed
+export function after(p, fn) { let n = 0; for (const c of CMDS) if (same(c, p)) { n++; const f = c.f; c.f = function* (s, a, t, h) { const r = f(s, a, t, h); if (r && typeof r.next === 'function') yield* r; if (!s.failed) fn(s, a, t); }; } if (!n) MISS.push('after ' + p); }
+const SHOW = new Map(), all_ = (n, ks, o = []) => { if (ks.includes(n.k === 'root' ? 'sys' : n.k)) o.push(n); for (const c of Object.values(n.s)) all_(c, ks, o); return o; };
+export function shown(views, pats, disp, o = {}) {
+  const vs = views.split(' '); if (!SHOW.has(disp)) { const L = []; SHOW.set(disp, L); after(disp, (s, a) => { let head = false; for (const x of L) { const want = x.vs.includes('if') ? a.i ?? a.if ?? a.f : a.n ?? a.pid; for (const n of all_(s.d.cfg, x.vs)) { if (want !== undefined && n.k !== 'root' && String(n.id) !== String(want) && n.name !== want) continue; for (const e of Object.values(n.e).sort((p, q) => p.n - q.n)) for (const t of [e.t].flat()) { const l = x.leads.find(q => t === q || t.startsWith(q + ' ')); if (!l) continue; if (!head) { s.p(''); s.p(' Configured parameters:'); head = true; } s.p(`  ${n.k === 'if' ? n.id + ' ' : ''}${l.padEnd(34)}: ${t.slice(l.length + 1) || 'enabled'}`); } } } }); }
+  const x = { vs, leads: [] }; SHOW.get(disp).push(x); for (const p of [pats].flat()) { let n = 0; for (const c of CMDS) if (over(c, vs) && same(c, p) && (c.note || !(p instanceof RegExp))) { n++; c.note = false; c.shown = disp; x.leads.push(lead(c.p)); } if (!n) MISS.push(`shown ${views}: ${p}`); } x.leads.sort((a, b) => b.length - a.length); void o;
+}
 // "x enable" switches
 export const flag = (views, line, o = {}) => set(views, line, { key: line, undo: `undo ${line}`, ...o });
 

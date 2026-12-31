@@ -5,6 +5,7 @@ import { SPEED } from './catalog.js';
 import { peer, rifOf, flood } from './l2.js';
 import { send, acl, mqcFind, newId } from './l3.js';
 import { nums } from './guard.js';
+import { flowSeen } from './mgmt.js';
 
 const K = t => { const m = /(\d+)/.exec(t ?? ''); return m ? +m[1] : undefined; }, word = (t, w) => { const m = new RegExp(`(?:^|\\s)${w} (\\d+)`).exec(t || ''); return m ? +m[1] : undefined; };
 export const speedOf = p => { const q = peer(p), c = x => { const n = x.dev.cfg?.s['if ' + x.name], v = +get(n, 'speed')?.v; return Math.min(SPEED[x.t] ?? 1000, v || Infinity); }; return 1000 * Math.min(c(p), q ? c(q) : Infinity); };
@@ -78,7 +79,7 @@ function broadcast(net, nic, f, Q) {
 }
 // the counters grow with time
 export function settle(net) {
-  const Q = net.qos, now = net.now(); if (!Q) return; const dt = Math.max(0, now - Q.t); Q.t = now; if (!dt || !Q.flows.length) return; const inc = (p, k, kb) => { const c = p.ct ??= { in: 0, out: 0, inb: 0, outb: 0 }, b = kb * 125 * dt; c[k + 'b'] += Math.round(b); c[k] += Math.round(b / 1000); }; for (const [p, r] of Q.out) inc(p, 'out', r); for (const [p, r] of Q.in) inc(p, 'in', r);
+  const Q = net.qos, now = net.now(); if (!Q) return; const dt = Math.max(0, now - Q.t); Q.t = now; if (!dt || !Q.flows.length) return; const inc = (p, k, kb) => { const c = p.ct ??= { in: 0, out: 0, inb: 0, outb: 0 }, b = kb * 125 * dt; c[k + 'b'] += Math.round(b); c[k] += Math.round(b / 1000); }; for (const [p, r] of Q.out) inc(p, 'out', r); for (const [p, r] of Q.in) inc(p, 'in', r); for (const f of Q.flows) for (const s of f.S || []) if (s.b.dev.cfg && s.e > 0) flowSeen(s.b.dev, s.b, 'inbound', s.q, Math.round(s.e * 125 * dt / f.size), Math.round(s.e * 125 * dt));
   for (const x of Q.pol.values()) { const c = (x.d.rt.pol ??= {})[x.id] ??= { pass: 0, drop: 0 }; c.pass += x.pass * 125 * dt; c.drop += x.drop * 125 * dt; } for (const [p, s] of Q.qs) for (const [q, x] of Object.entries(s)) { const c = (p.qc ??= {})[q] ??= { pass: 0, drop: 0 }; c.pass += x.pass * 125 * dt; c.drop += x.drop * 125 * dt; }
 }
 export const rates = (net, p) => ({ in: Math.round((net.qos?.in.get(p) || 0) * 1000), out: Math.round((net.qos?.out.get(p) || 0) * 1000) });

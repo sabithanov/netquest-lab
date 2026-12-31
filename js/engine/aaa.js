@@ -12,7 +12,7 @@ export function methods(d, u) {                                                 
 export function askServer(net, d, kind, name, u, p) {
   const n = d.cfg.s[`${kind} ${name}`]; if (!n) return { st: 'timeout', why: 'template' }; const key = get(n, 'shared-key')?.k ?? (kind === 'radius' ? 'huawei' : ''), S = list(n, 'server authentication ').sort((x, y) => (x.sec ? 1 : 0) - (y.sec ? 1 : 0));
   for (const s of S) {
-    const t = connect(net, d, s.ip, s.port ?? (kind === 'radius' ? 1812 : 49), { proto: kind === 'radius' ? 'udp' : 'tcp', src: s.src, vpn: s.vpn }); if (!t.ok) continue; const v = t.dev.host?.svc?.[kind === 'radius' ? 'radius' : 'tacacs']; if (!v?.on || !net.running(t.dev)) continue; if ((v.key || '') !== key) return { st: 'timeout', why: 'key', t };
+    const t = connect(net, d, s.ip, s.port ?? (kind === 'radius' ? 1812 : 49), { proto: kind === 'radius' ? 'udp' : 'tcp', src: s.src ?? get(n, `${kind}-server source-ip`)?.ip, vpn: s.vpn }); if (!t.ok) continue; const v = t.dev.host?.svc?.[kind === 'radius' ? 'radius' : 'tacacs']; if (!v?.on || !net.running(t.dev)) continue; if ((v.key || '') !== key) return { st: 'timeout', why: 'key', t };
     const bare = u.replace(/@.*$/, ''), hit = v.users.find(x => (x.u === u || x.u === bare) && x.p === p); return hit ? { st: 'ok', lv: hit.lv ?? 15, t } : { st: 'reject', t };
   }
   return { st: 'timeout', why: S.length ? 'path' : 'server' };
