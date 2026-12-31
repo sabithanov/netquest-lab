@@ -39,9 +39,9 @@ export function set(views, pattern, o = {}) {
   const c = def(views, pattern, act, o);
   if (o.undo !== false) {
     const own = typeof o.undo === 'string', up = own ? o.undo : `undo ${base} [<rest:text>]`, kb = key.split('<')[0].trim();
-    def(views, up, (s, a) => {
+    def(views, up, (s, a, text) => {
       const n = o.node ? o.node(s, a) : s.node; if (!n) return; let hit = false; const all = Object.keys(n.e);
-      if (own) hit = del(n, fill(key, a));
+      if (own) { hit = del(n, fill(key, a)); if (!hit) { const want = text.replace(/^undo /, ''); for (const x of all) if ((x === kb || x.startsWith(kb + ' ')) && [n.e[x]?.t].flat().some(t => t === want || t?.startsWith(want + ' '))) hit = del(n, x) || hit; } }
       else { const want = a.rest ? `${kb} ${a.rest}` : null; for (const x of all) if (x === kb || x.startsWith(kb + ' ')) if (!want || x === kb || x === want || x.startsWith(want + ' ') || [n.e[x].t].flat().some(t => t === want || t.startsWith(want + ' '))) hit = del(n, x) || hit; }
       if (!hit) { s.info('The configuration does not exist.'); return; }
       o.off?.(s, a); s.changed();

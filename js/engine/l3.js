@@ -91,10 +91,15 @@ export const zonePri = (d, z) => ({ local: 100, trust: 85, dmz: 50, untrust: 5 }
 const inAddr = (d, list_, a) => !list_.length || list_.some(x => x.any || (x.set ? (d.cfg.s['addrset ' + x.set] ? list(d.cfg.s['addrset ' + x.set], 'address ').length > 0 && inAddr(d, list(d.cfg.s['addrset ' + x.set], 'address '), a) : false) : x.r1 !== undefined ? a >= x.r1 && a <= x.r2 : same4(x.ip, a, x.l)));
 const SVC = { http: ['tcp', 80], https: ['tcp', 443], ftp: ['tcp', 21], telnet: ['tcp', 23], ssh: ['tcp', 22], dns: ['udp', 53], icmp: ['icmp'], ping: ['icmp'], tftp: ['udp', 69], ntp: ['udp', 123], snmp: ['udp', 161], ospf: ['ospf'], gre: ['gre'], esp: ['esp'], ah: ['ah'], ike: ['udp', 500], bgp: ['tcp', 179], tcp: ['tcp'], udp: ['udp'] };
 const svcOk = (l, p, d, dep = 0) => !l.length || l.some(s => s.any || (d && dep < 4 && d.cfg.s['svcset ' + s.v] ? list(d.cfg.s['svcset ' + s.v], 'service ').length > 0 && svcOk(list(d.cfg.s['svcset ' + s.v], 'service '), p, d, dep + 1) : (SVC[s.v] ? SVC[s.v][0] === p.proto && (SVC[s.v][1] === undefined || SVC[s.v][1] === p.dp) : s.proto === p.proto && (!s.lo || (p.dp >= s.lo && p.dp <= s.hi)) && (!s.slo || (p.sp >= s.slo && p.sp <= s.shi)))));
-export function polMatch(d, n, zi, zo, p) {
+// what an application of a rule means for a packet; an unknown one never matches
+const APPS = { http: ['tcp', 80], https: ['tcp', 443], ftp: ['tcp', 21], telnet: ['tcp', 23], ssh: ['tcp', 22], dns: ['udp', 53], icmp: ['icmp'], ping: ['icmp'], snmp: ['udp', 161], ntp: ['udp', 123], bgp: ['tcp', 179], tftp: ['udp', 69], smtp: ['tcp', 25], pop3: ['tcp', 110] };
+const appOk = (a, p) => { if (!a || a.any) return true; const m = APPS[(a.x || '').toLowerCase()]; return !!m && m[0] === p.proto && (m[1] === undefined || m[1] === p.dp); };
+function blacklisted(d, p, ri) { if (typeof p.src !== 'number') return null; if (has(d.cfg, 'firewall blacklist enable')) for (const b of list(d.cfg, 'firewall blacklist item ')) if ((b.sip === undefined || b.sip === p.src) && (b.dip === undefined || b.dip === p.dst)) return 'blacklist'; if (has(d.cfg, 'firewall mac-binding enable') && ri !== 'local' && p.smac0) { const m = list(d.cfg, 'firewall mac-binding item ').find(x => x.ip === p.src); if (m && m.mac !== p.smac0) return 'mac-binding'; } return null; }
+export function polMatch(d, n, zi, zo, p, ri, ro) {
+  const eg = get(n, 'egress-interface')?.x, ig = get(n, 'ingress-interface')?.x, us = get(n, 'user'), vl = get(n, 'vlan-id')?.x; if (eg && ro?.name !== eg || ig && ri?.name !== ig || !appOk(get(n, 'application'), p) || us && !us.any && d.rt.portal?.[p.src] !== us.x || vl && ri?.vid !== vl && ri?.vlan !== vl) return false;
   const zs = list(n, 'source-zone '), zd = list(n, 'destination-zone ');
   const tr = get(n, 'time-range'), xs = list(n, 'source-address-exclude '), xd = list(n, 'destination-address-exclude ');
-  return !has(n, 'disable') && (!tr || timeActive(d, tr.v)) && !(xs.length && inAddr(d, xs, p.src)) && !(xd.length && inAddr(d, xd, p.dst)) && (!zs.length || zs.some(x => x.v === zi || x.v === 'any')) && (!zd.length || zd.some(x => x.v === zo || x.v === 'any'))
+  return !has(n, 'disable') && (!tr || timeActive(d, tr.v)) && !(xs.length && inAddr(d, xs, p.src)) && !(xd.length && inAddr(d, xd, p.dst)) && (!zs.length || zs.some(x => x.v === zi || x.v === 'any')) && (!zd.length || zo === 'any' || zd.some(x => x.v === zo || x.v === 'any'))
     && inAddr(d, list(n, 'source-address '), p.src) && inAddr(d, list(n, 'destination-address '), p.dst) && svcOk(list(n, 'service '), p, d);
 }
 const skey = p => `${p.proto}|${p.src}|${p.dst}|${p.sp}|${p.dp}`, rkey = p => `${p.proto}|${p.dst}|${p.src}|${p.dp}|${p.sp}`;
@@ -106,9 +111,9 @@ function fwPass(net, d, ri, ro, p) {
   if (s.has(rkey(p))) { s.get(rkey(p)).back = (s.get(rkey(p)).back || 0) + 1; return null; }
   if (s.has(skey(p))) return null;
   if (d.hrp?.peer) { const q = d.hrp.peer.rt.fws, k = q.has(rkey(p)) ? rkey(p) : q.has(skey(p)) ? skey(p) : null; if (k) { s.set(k, { ...q.get(k), remote: true }); return null; } }
-  const zi = zoneOf(d, ri), zo = zoneOf(d, ro);
-  if (!zi || !zo) return 'nozone';
-  const ok = () => { s.set(skey(p), { ...p, zi, zo, exp: now + (p.proto === 'icmp' ? 20 : p.proto === 'tcp' ? 1200 : 120), t: now }); return null; };
+  const zi = zoneOf(d, ri), zo = zoneOf(d, ro); const bl = blacklisted(d, p, ri); if (bl) return bl;
+  if (!zi || !zo) return 'nozone'; if (ri !== 'local' && ro !== 'local' && !d.rt.portal?.[p.src]) for (const n of kids(d.cfg.s['authpolicy 1'], 'authrule')) if (polMatch(d, n, zi, zo, p, ri, ro)) { if (get(n, 'action')?.v === 'auth' && !(p.proto === 'udp' && p.dp === 53)) return 'portal'; break; }
+  const ok = n => { const ag = n && (get(n, 'long-link')?.x !== undefined ? get(n, 'long-link').x * 3600 : get(n, 'session aging-time')?.x), df = get(d.cfg, `firewall session aging-time service-set ${p.proto}`)?.v; s.set(skey(p), { ...p, zi, zo, rule: n?.id, exp: now + (ag ?? df ?? (p.proto === 'icmp' ? 20 : p.proto === 'tcp' ? 1200 : 120)), t: now }); return null; }, note = (n, v) => { const h = (d.rt.polhit ??= {}); h[n.id] = (h[n.id] || 0) + 1; if (has(n, 'policy logging') && !net.busy) net.log(d, 'POLICY', 6, v ? 'POLICYPERMIT' : 'POLICYDENY', `vsys=public, protocol=${p.proto}, source-ip=${strIp(p.src)}, source-port=${p.sp}, destination-ip=${strIp(p.dst)}, destination-port=${p.dp}, source-zone=${zi}, destination-zone=${zo}, rule-name=${n.id}.`); };
   if (zi === zo) return ok();
   if (ro === 'local' && ri.node) {                                            // service-manage of the interface comes first
     const svc = p.proto === 'icmp' ? 'ping' : p.dp === 23 ? 'telnet' : p.dp === 22 ? 'ssh' : p.dp === 80 ? 'http' : p.dp === 443 ? 'https' : p.dp === 161 ? 'snmp' : null;
@@ -117,7 +122,7 @@ function fwPass(net, d, ri, ro, p) {
   }
   if (['ospf', 'esp', 'gre', 'ah', 'vrrp'].includes(p.proto) && (ro === 'local' || ri === 'local') && d.m.os === 'usg5') return ok();
   if (d.m.os === 'usg6') {
-    for (const n of kids(d.cfg.s['secpolicy 1'], 'secrule')) if (polMatch(d, n, zi, zo, p)) return get(n, 'action')?.v === 'permit' ? ok() : 'policy ' + n.id;
+    for (const n of kids(d.cfg.s['secpolicy 1'], 'secrule')) if (polMatch(d, n, zi, zo, p, ri, ro)) { const v = get(n, 'action')?.v === 'permit'; note(n, v); return v ? ok(n) : 'policy ' + n.id; }
     return get(d.cfg.s['secpolicy 1'], 'default action')?.v === 'permit' ? ok() : 'default deny';
   }
   const hi = zonePri(d, zi) > zonePri(d, zo), dir = hi ? 'outbound' : 'inbound', [a, b] = [zi, zo].sort();
@@ -156,7 +161,7 @@ function natOut(net, d, r, p) {
   for (const x of statics(d, r)) if (p.src === x.in && (!x.proto || (x.proto === p.proto && p.sp === x.ip))) { p.src = x.g; if (x.proto) p.sp = x.gp; return null; }
   let hit = null;
   if (isFw(d) && p.zi !== undefined) {
-    for (const n of kids(d.cfg.s['natpolicy 1'], 'natrule')) if (polMatch(d, n, p.zi, p.zo, p)) { const a = get(n, 'action'); if (!a || a.no) return null; hit = a; break; }
+    for (const n of kids(d.cfg.s['natpolicy 1'], 'natrule')) if (polMatch(d, n, p.zi, p.zo, p)) { const a = get(n, 'action'); if (a?.dn !== undefined) continue; if (!a || a.no) return null; hit = a; break; }
     if (!hit) { const n = kids(d.cfg.s[`natizone ${p.zi} ${p.zo}`], 'izrule').find(q => polMatch(d, q, null, null, p)); if (n) { const a = get(n, 'action'); if (a?.v === 'source-nat') hit = { grp: get(n, 'address-group')?.v, easy: has(n, 'easy-ip') }; } }
   } else hit = list(r.node, 'nat outbound ').find(o => acl(d, o.acl, p) === 'permit');
   if (!hit) return null;
@@ -170,7 +175,7 @@ function natOut(net, d, r, p) {
       const has1 = d.rt.nat.find(s => s.nopat && s.in === p.src), used = new Set(d.rt.nat.filter(s => s.nopat).map(s => s.out));
       out = has1?.out; for (let a = g.a; out === undefined && a <= g.b; a++) if (!used.has(a)) out = a;
       if (out === undefined) return 'natfull'; outp = p.sp;
-    } else out = g.a + (hash32(String(p.src)) % (g.b - g.a + 1));
+    } else { const ng = d.cfg.s['natgroup ' + hit.grp], ex = list(ng, 'exclude-ip ').map(x => x.x.split(' ').map(q => q.split('.').reduce((a, b) => a * 256 + +b, 0))), bad = a => ex.some(e => a >= e[0] && a <= (e[1] ?? e[0])); const L = []; for (let a = g.a; a <= g.b && L.length < 4096; a++) if (!bad(a)) L.push(a); if (!L.length) return 'natfull'; out = L[hash32(String(p.src)) % L.length]; }
     d.rt.nat.push({ proto: p.proto, in: p.src, inp: p.sp, out, outp, peer: p.dst, pp: p.dp, r: r.name, exp: now + life(p, d), nopat });
   } else {
     if (hit.if) { const l = d.ifs.get(hit.if); if (l?.ip.length) out = l.ip[0].a; }
@@ -185,6 +190,7 @@ function natIn(net, d, r, p) {
   if (!r.node || typeof p.src === 'bigint') return;
   const s = d.rt.nat.find(x => !x.dnat && x.exp > net.now() && x.proto === (p.np ?? p.proto) && x.out === p.dst && x.outp === p.dp && (x.nopat || p.np || /endpoint-independent/.test(get(d.cfg, 'nat filter-mode')?.x || '') || (x.peer === p.src && (x.pp === p.sp || /^endpoint-dependent/.test(get(d.cfg, 'nat filter-mode')?.x || '')))));
   if (s) { p.dst = s.in; p.dp = s.inp; return; }
+  if (isFw(d)) { const zi = zoneOf(d, r); for (const n of kids(d.cfg.s['natpolicy 1'], 'natrule')) { const a = get(n, 'action'); if (a?.dn !== undefined && polMatch(d, n, zi, 'any', p, r, null)) { d.rt.nat.push({ dnat: true, proto: p.proto, in: a.dn, inp: a.dp ?? p.dp, out: p.dst, outp: p.dp, peer: p.src, pp: p.sp, r: r.name, exp: net.now() + life(p, d) }); p.dst = a.dn; if (a.dp) p.dp = a.dp; return; } } }
   for (const x of statics(d, r)) if (p.dst === x.g && (!x.proto || (x.proto === p.proto && p.dp === x.gp))) { p.dst = x.in; if (x.proto) p.dp = x.ip; return; }
 }
 
@@ -216,10 +222,21 @@ export function tunnelPeer(net, d, r, to) {
   const e = tunnelEnds(d, r, to); if (!e || e.dst === undefined) return null;
   for (const o of net.devices) if (o.cfg && net.running(o)) for (const q of o.ifs.values()) {
     if (q.kind !== 'tunnel' || !q.admin || o === d) continue;
-    const f = tunnelEnds(o, q); if (f && f.src === e.dst && (f.dst === e.src || f.dst === undefined) && f.pr === e.pr && f.key === e.key) return { d: o, r: q };
+    const f = tunnelEnds(o, q); if (f && f.src === e.dst && (f.dst === e.src || f.dst === undefined) && f.pr === e.pr && f.key === e.key) return profOk(d, r, o, q) ? { d: o, r: q } : null;
   }
   return null;
 }
+// what two IPsec sides must have in common
+const propKey = (x, id) => { const q = x.cfg.s['ipsecprop ' + id]; return q ? [get(q, 'transform')?.v || 'esp', get(q, 'esp authentication-algorithm')?.v || 'def', get(q, 'esp encryption-algorithm')?.v || 'def', get(q, 'encapsulation-mode')?.v || 'tunnel'].join() : null; };
+const ikeKey = (x, pn) => { const q = x.cfg.s['ikeprop ' + get(pn, 'ike-proposal')?.v]; return q ? ['encryption-algorithm', 'authentication-algorithm', 'dh'].map(k => get(q, k)?.v || 'def').join() : 'def'; };
+const rsa = (x, pn) => !!get(x.cfg.s['ikeprop ' + get(pn, 'ike-proposal')?.v], 'authentication-method')?.['rsa-signature'], realm = (x, pn) => x.cfg.s['pki realm ' + (get(pn, 'pki realm')?.x ?? '')];
+export const certOk = (x, pn) => { const r = realm(x, pn), e = r && x.cfg.s['pki entity ' + get(r, 'entity')?.x]; return r && get(r, 'ca id') && e && list(e, 'common-name').length ? get(r, 'ca id').x : null; };
+// the reason why two IKE peers do not agree, or null
+function ikeWhy(d, a, o, b) { if (rsa(d, a) !== rsa(o, b)) return 'ike-proposal'; if (rsa(d, a)) { const x = certOk(d, a); if (!x || x !== certOk(o, b)) return 'ike-cert'; } else if (!get(a, 'pre-shared-key') || get(a, 'pre-shared-key').v !== get(b, 'pre-shared-key')?.v) return 'ike-key'; if (ikeKey(d, a) !== ikeKey(o, b)) return 'ike-proposal'; const m = n => (get(n, 'exchange-mode')?.aggressive ? 'a' : 'm'); return m(a) !== m(b) ? 'ike-mode' : null; }
+// IPsec profiles on two tunnel interfaces: none on both sides, or the same algorithms and keys
+export function profOk(d, r, o, q) { const p = (x, y) => { const n = get(y.node, 'ipsec profile')?.x; return n === undefined ? null : x.cfg.s['ipsecprof ' + n] || 0; }, a = p(d, r), b = p(o, q); if (a === null && b === null) return true; if (!a || !b) return false; const ia = d.cfg.s['ikepeer ' + get(a, 'ike-peer')?.x], ib = o.cfg.s['ikepeer ' + get(b, 'ike-peer')?.x]; return !!ia && !!ib && !ikeWhy(d, ia, o, ib) && propKey(d, get(a, 'proposal')?.x) !== null && propKey(d, get(a, 'proposal')?.x) === propKey(o, get(b, 'proposal')?.x) && (get(a, 'pfs')?.x ?? '') === (get(b, 'pfs')?.x ?? ''); }
+// a side with a policy template answers only: it remembers who has come
+function tplPeer(net, d, p) { for (const x of Object.values(d.rt.tsa || {})) { const o = net.byId(x.q), n = o?.cfg?.s['ipsecpol ' + x.n], a = n && get(n, 'security acl'); if (a && net.running(o) && acl(o, a.v, { ...p, src: p.dst, dst: p.src, sp: p.dp, dp: p.sp }) === 'permit') return { d: o, r: o.ifs.get(x.r), n, local: x.local, remote: x.remote }; } return null; }
 // the IPsec peer whose policy mirrors this entry; "why" explains a mismatch
 export function ipsecPeer(net, d, r, n) {
   const mode = n.mode, ike = mode === 'isakmp' ? d.cfg.s['ikepeer ' + get(n, 'ike-peer')?.v] : null;
@@ -227,15 +244,14 @@ export function ipsecPeer(net, d, r, n) {
   const local = (mode === 'manual' ? get(n, 'tunnel local')?.ip : get(ike, 'local-address')?.ip) ?? r.ip[0]?.a;
   if (remote === undefined || local === undefined) return { why: 'ipsec-remote' };
   const o = net.owner(remote); if (!o || !o.cfg) return { why: 'ipsec-peer' };
-  const prop = (x, id) => { const q = x.cfg.s['ipsecprop ' + id]; return q ? [get(q, 'transform')?.v || 'esp', get(q, 'esp authentication-algorithm')?.v || 'def', get(q, 'esp encryption-algorithm')?.v || 'def', get(q, 'encapsulation-mode')?.v || 'tunnel'].join() : null; };
-  const ikep = (x, pn) => { const q = x.cfg.s['ikeprop ' + get(pn, 'ike-proposal')?.v]; return q ? ['encryption-algorithm', 'authentication-algorithm', 'dh'].map(k => get(q, k)?.v || 'def').join() : 'def'; };
+  const prop = propKey;
   let why = 'ipsec-peer';
   for (const q of o.ifs.values()) {
     const pol = q.node && get(q.node, 'ipsec policy')?.name; if (!pol) continue;
-    for (const m of kids(o.cfg, 'ipsecpol').filter(x => x.pol === pol)) {
+    for (const m0 of kids(o.cfg, 'ipsecpol').filter(x => x.pol === pol)) for (const m of m0.tpl ? kids(o.cfg, 'ipsectpl').filter(x => x.tpl === m0.tpl).map(x => Object.assign(x, { mode: 'isakmp' })) : [m0]) {
       if (m.mode !== mode) { why = 'ipsec-mode'; continue; }
       const oi = mode === 'isakmp' ? o.cfg.s['ikepeer ' + get(m, 'ike-peer')?.v] : null;
-      const or = mode === 'isakmp' ? get(oi, 'remote-address')?.ip : get(m, 'tunnel remote')?.ip;
+      const or = mode === 'isakmp' ? get(oi, 'remote-address')?.ip ?? (m0.tpl ? local : undefined) : get(m, 'tunnel remote')?.ip;
       if (or !== local) { why = 'ipsec-remote'; continue; }
       const pa = prop(d, get(n, 'proposal')?.v), pb = prop(o, get(m, 'proposal')?.v);
       if (!pa || pa !== pb) { why = 'ipsec-proposal'; continue; }
@@ -244,10 +260,9 @@ export function ipsecPeer(net, d, r, n) {
         if (g(n, 'sa spi outbound') !== g(m, 'sa spi inbound') || g(n, 'sa spi inbound') !== g(m, 'sa spi outbound') || g(n, 'sa spi outbound') === 'null') { why = 'ipsec-spi'; continue; }
         if (g(n, 'sa string-key outbound') !== g(m, 'sa string-key inbound') || g(n, 'sa string-key inbound') !== g(m, 'sa string-key outbound')) { why = 'ipsec-key'; continue; }
       } else {
-        if (!get(ike, 'pre-shared-key') || get(ike, 'pre-shared-key').v !== get(oi, 'pre-shared-key')?.v) { why = 'ike-key'; continue; }
-        if (ikep(d, ike) !== ikep(o, oi)) { why = 'ike-proposal'; continue; }
+        const w = ikeWhy(d, ike, o, oi); if (w) { why = w; continue; } if ((get(n, 'pfs')?.x ?? '') !== (get(m, 'pfs')?.x ?? '')) { why = 'ipsec-pfs'; continue; }
       }
-      return { d: o, r: q, n: m, local, remote };
+      return { d: o, r: q, n: m, tpl: !!m0.tpl, local, remote };
     }
   }
   return { why };
@@ -280,7 +295,7 @@ export const P2P = r => ['serial', 'dialer', 'vt', 'tunnel'].includes(r.kind);
 const dlcis = r => [...list(r.node, 'fr dlci ').map(x => x.x), ...list(r.node, 'fr map ip ').map(x => x.y)], frMap = (r, q, nh) => { const m = list(r.node, 'fr map ip ').find(x => x.x === nh); if (m) return dlcis(q).includes(m.y); return !has(r.node, 'undo fr inarp') && !has(q.node, 'undo fr inarp') && q.ip.some(x => x.a === nh) && list(r.node, 'fr dlci ').some(x => dlcis(q).includes(x.x)); };
 // the neighbour that takes the packet on the segment of r
 function hopTo(net, r, nh) {
-  if (r.kind === 'dialer') { const g = r.dev.rt.ppp[r.name]; const o = g && net.byId(g.dev)?.ifs.get(g.if); return o ? { rif: o, port: null, step: null } : { why: 'pppoe' }; }
+  if (r.kind === 'dialer' || r.kind === 'vt' && r.dev.rt.ppp[r.name]) { const g = r.dev.rt.ppp[r.name]; const o = g && net.byId(g.dev)?.ifs.get(g.if); return o ? { rif: o, port: null, step: null } : { why: 'pppoe' }; }
   if (r.kind === 'vt') { const g = (r.dev.rt.vts[r.name] || []).find(x => x.ip === nh) || (r.dev.rt.vts[r.name] || [])[0]; const o = g && net.byId(g.dev)?.ifs.get(g.if); return o ? { rif: o, port: null, step: null } : { why: 'pppoe' }; }
   const f = flood(net, r);
   if (r.kind === 'serial') { const o = f.recv[0]; if (o && get(r.node, 'link-protocol')?.v === 'fr' && !frMap(r, o.rif, nh)) return { why: 'frmap', nh }; return o ? o : { why: 'down', miss: f.miss }; }
@@ -299,7 +314,7 @@ function passL2(net, r, h, p, trail) {
   if (r.sta) trail.push({ from: r.dev, to: r.sta.ap, air: true });
   if (r.kind === 'vlanif' && st[0]) { /* starts inside the switch */ }
   for (const s of st) {
-    const d = s.dev; if (s.bd) { const now2 = net.now(); if (s.inP) (d.rt.bdmac ??= {})[sm + '|' + s.v] = { mac: sm, v: s.v, r: s.inP.name, t: now2 }; if (s.tun) { trail.push(...s.tun.trail); (s.tun.d.rt.bdmac ??= {})[sm + '|' + s.tun.bd] = { mac: sm, v: s.tun.bd, r: strIp(get(d.cfg.s['if Nve1'], 'source')?.ip ?? 0), t: now2 }; } else if (s.outP) trail.push({ from: d, port: s.outP }); continue; }
+    const d = s.dev; if (s.pw) { trail.push(...s.pw); continue; } if (s.bd) { const now2 = net.now(); if (s.inP) (d.rt.bdmac ??= {})[sm + '|' + s.v] = { mac: sm, v: s.v, r: s.inP.name, t: now2 }; if (s.tun) { trail.push(...s.tun.trail); (s.tun.d.rt.bdmac ??= {})[sm + '|' + s.tun.bd] = { mac: sm, v: s.tun.bd, r: strIp(get(d.cfg.s['if Nve1'], 'source')?.ip ?? 0), t: now2 }; } else if (s.outP) trail.push({ from: d, port: s.outP }); continue; }
     if (d.kind === 'switch' || d.kind === 'ac') {
       const ri = s.inP && rifOf(s.inP), ro = s.outP && rifOf(s.outP);
       if (ri?.l2) {
@@ -350,6 +365,8 @@ function arpSet(d, r, ip, mac, now, port) { if (d.rt.arp) d.rt.arp[r.name + '|' 
 // p: { src?, dst, proto, sp, dp, ttl, type }. Result: { ok, dev, p, hops, trail, why }
 // the counters of the ports: only real traffic is counted, not the probes of the protocols
 function count(net, trail, size = 98) { for (const t of trail) if (t.port?.link) { const a = t.port, b = peer(a); for (const [q, k] of [[a, 'out'], [b, 'in']]) { const c = q.ct ??= { in: 0, out: 0, inb: 0, outb: 0 }; c[k]++; c[k + 'b'] += size; } tap(net, a, b, t); } }
+// policy-based routing of a firewall: the first rule that fits
+const fwPbr = (d, ri, p) => { if (!isFw(d)) return null; for (const n of kids(d.cfg.s['pbrpolicy 1'], 'pbrrule')) if (polMatch(d, n, zoneOf(d, ri), 'any', p, ri, null)) { const a = get(n, 'action'); return !a || a.no ? null : a.nh !== undefined ? { nh: a.nh } : { oif: a.if }; } return null; };
 const pbrOf = (d, name, p) => { if (!name) return null; for (const n of kids(d.cfg, 'pbr').filter(x => x.name === name).sort((a, b) => a.node - b.node)) { const m = list(n, 'if-match acl ')[0]; if (m && acl(d, m.acl, p) !== 'permit') continue; if (!n.permit) return null; const h = get(n, 'apply ip-address next-hop'), i = get(n, 'apply output-interface'); const q = get(n, 'apply ip-precedence')?.v, dn = get(n, 'apply ip-address default next-hop')?.ip, di = get(n, 'apply default output-interface')?.if; if (q !== undefined) p.dscp = q << 3; if (h) return { nh: h.ip }; if (i) return { oif: i.if }; if (dn !== undefined || di) { const t = lookup(d, p.dst, p); if (!t || !t.l) return dn !== undefined ? { nh: dn } : { oif: di }; } return null; } return null; };
 export function send(net, dev, p0, o = {}) { const r = walk(net, dev, p0, o); if (!o.depth && !net.busy) count(net, r.trail, 98); return r; }
 function walk(net, dev, p0, o) {
@@ -362,7 +379,7 @@ function walk(net, dev, p0, o) {
     if (ri) {
       if (d.cfg) { const w = filtered(ri, 'inbound', p); if (w) return end('filter', { by: w, port: ri.name }); if (ri.node) { const u = urpf(d, ri, p) || portalGate(d, ri, p); if (u) { const c = d.rt.drops ??= {}; c[u + ' ' + ri.name] = (c[u + ' ' + ri.name] || 0) + 1; return end(u, { port: ri.name }); } } natIn(net, d, ri, p); }
       if (owns(d, p.dst, ri)) {
-        if (isFw(d)) { const w = fwPass(net, d, ri, 'local', p); if (w) return end('fw', { by: w }); }
+        if (isFw(d)) { const w = fwPass(net, d, ri, 'local', p); if (w) return end(w === 'portal' ? w : 'fw', { by: w }); }
         const bad = localBlocked(d, p); if (bad) return end(bad);
         return { ok: true, dev: d, p, hops, trail, in: ri };
       }
@@ -371,7 +388,7 @@ function walk(net, dev, p0, o) {
     } else if (owns(d, p.dst, null, vpn)) { if (p.src === undefined) p.src = p.dst; return { ok: true, dev: d, p, hops, trail, in: null, self: true }; }
     // route
     let rt = null;
-    const inN = ri ? [ri.node, ri.parent?.node, p.inode].filter(Boolean) : null, pbr = ri && d.cfg ? inN.map(n => get(n, 'traffic-policy inbound')).filter(Boolean).map(t => mqc(d, t.name, p)).find(x => x?.nh || x?.oif) || redirect(d, [...inN, d.cfg], p) || pbrOf(d, get(ri.node, 'ip policy-based-route')?.n, p) : d.cfg && !ri ? pbrOf(d, get(d.cfg, 'ip local policy-based-route')?.n, p) : null;
+    const inN = ri ? [ri.node, ri.parent?.node, p.inode].filter(Boolean) : null, pbr = ri && d.cfg ? inN.map(n => get(n, 'traffic-policy inbound')).filter(Boolean).map(t => mqc(d, t.name, p)).find(x => x?.nh || x?.oif) || redirect(d, [...inN, d.cfg], p) || fwPbr(d, ri, p) || pbrOf(d, get(ri.node, 'ip policy-based-route')?.n, p) : d.cfg && !ri ? pbrOf(d, get(d.cfg, 'ip local policy-based-route')?.n, p) : null;
     if (pbr?.oif) { const q = d.ifs.get(pbr.oif); if (q?.up) rt = { pick: { ip: null, rif: q } }; } else if (pbr) { const via = lookup(d, pbr.nh, p, vpn); if (via?.proto === 'direct') rt = { pick: { ip: pbr.nh, rif: via.pick.rif } }; }
     if (!rt && o.via && local) rt = { pick: { ip: null, rif: o.via } };
     if (!rt) rt = lookup(d, p.dst, p, vpn);
@@ -390,8 +407,8 @@ function walk(net, dev, p0, o) {
       if (p.src === undefined) return end('nosrc');
     }
     if (typeof p.dst === 'number' && ro.ip.some(x => x.l < 31 && !P2P(ro) && (p.dst === bcast4(x.a, x.l) || (p.dst === net4(x.a, x.l) && x.l < 31)))) { const h = ri && ro.node && (has(ro.node, 'ip forward-broadcast') || has(d.cfg, 'ip forward-broadcast')) ? flood(net, ro).recv.find(x => x.rif.dev.kind === 'host' && x.rif.ip.length) : null; if (!h) return end('bcast'); p.dst = h.rif.ip[0].a; continue; }
-    if (isFw(d)) { p.zi = ri ? zoneOf(d, ri) : 'local'; p.zo = zoneOf(d, ro); const w = fwPass(net, d, ri || 'local', ro, p); if (w) return end('fw', { by: w }); }
-    if (ri && d.m.os === 'ar') { const w = arFw(net, d, ri, ro, p); if (w) return end('fw', { by: w }); }
+    if (isFw(d)) { p.zi = ri ? zoneOf(d, ri) : 'local'; p.zo = zoneOf(d, ro); const w = fwPass(net, d, ri || 'local', ro, p); if (w) return end(w === 'portal' ? w : 'fw', { by: w }); }
+    if (ri && d.m.os === 'ar') { const w = arFw(net, d, ri, ro, p); if (w) return end(w === 'portal' ? w : 'fw', { by: w }); }
     if (!local) { const w = filtered(ro, 'outbound', p); if (w) return end('filter', { by: w, port: ro.name }); }
     if (d.cfg) { const w = natOut(net, d, ro, p); if (w) return end(w); }
     // IPsec policy on the way out
@@ -399,12 +416,12 @@ function walk(net, dev, p0, o) {
     if (pol && !['esp', 'udp500'].includes(p.proto) && typeof p.src === 'number') {
       let done = false;
       for (const n of kids(d.cfg, 'ipsecpol').filter(x => x.pol === pol).sort((a, b) => a.seq - b.seq)) {
-        const a = get(n, 'security acl'); if (!a || acl(d, a.v, p) !== 'permit') continue;
-        const q = ipsecPeer(net, d, ro, n); if (q.why) return end(q.why);
+        const a = get(n, 'security acl'); if (!n.tpl && (!a || acl(d, a.v, p) !== 'permit')) continue;
+        const q = n.tpl ? tplPeer(net, d, p) : ipsecPeer(net, d, ro, n); if (!q) continue; if (q.why) return end(q.why);
         const x = send(net, d, { src: q.local, dst: q.remote, proto: 'esp', ttl: 255 }, { depth: (o.depth || 0) + 1 });
         if (!x.ok || x.dev !== q.d) return end('ipsec-path', { inner: x.why });
         const m = aclNode(q.d, get(q.n, 'security acl')?.v);
-        if (!m || acl(q.d, get(q.n, 'security acl').v, { ...p, src: p.dst, dst: p.src, sp: p.dp, dp: p.sp }) !== 'permit') return end('ipsec-acl', { dev: q.d });
+        if (!(q.tpl && !get(q.n, 'security acl')) && !n.tpl && (!m || acl(q.d, get(q.n, 'security acl').v, { ...p, src: p.dst, dst: p.src, sp: p.dp, dp: p.sp }) !== 'permit')) return end('ipsec-acl', { dev: q.d }); if (q.tpl) (q.d.rt.tsa ??= {})[d.id + n.id] = { q: d.id, n: n.id, local: q.remote, remote: q.local, r: ro.name };
         net.ipsecUp(d, n, q); trail.push(...x.trail); hops.push({ dev: q.d, rif: q.r, ip: q.remote });
         d = q.d; ri = { ...q.r, node: null, parent: null }; done = true; break;
       }
@@ -429,7 +446,7 @@ function walk(net, dev, p0, o) {
       const now = net.now(); arpSet(d, ro, nh, h.rif.vips?.has(nh) ? vmac(h.rif, nh) : h.rif.mac, now, h.port && ro.port);
       const mine = ro.ip.find(x => same4(x.a, nh, x.l)) || ro.ip[0]; if (mine) arpSet(h.rif.dev, h.rif, mine.a, ro.mac, now, h.port);
     } else if (typeof nh === 'bigint' && !P2P(ro)) { const now = net.now(); (d.rt.nd ??= {})[ro.name + '|' + nh] = { ip: nh, mac: h.rif.mac, r: ro.name, t: now, v: h.v }; const m = ro.ip6.find(x => (x.ll ? isLinkLocal(nh) : famOf(nh).same(x.a, nh, x.l))) || ro.ip6[0]; if (m) (h.rif.dev.rt.nd ??= {})[h.rif.name + '|' + m.a] = { ip: m.a, mac: ro.mac, r: h.rif.name, t: now, v: h.v }; }
-    d = h.rif.dev; ri = h.rif; local = false; p.inode = h.rif.kind === 'vlanif' && h.port ? rifOf(h.port)?.node : null;
+    d = h.rif.dev; ri = h.rif; local = false; p.smac0 = ro.mac; p.inode = h.rif.kind === 'vlanif' && h.port ? rifOf(h.port)?.node : null;
     hops.push({ dev: d, rif: ri, ip: typeof nh === 'number' ? ri.ip[0]?.a : ri.ip6.find(x => !x.ll)?.a ?? ri.ip6[0]?.a });
   }
 }

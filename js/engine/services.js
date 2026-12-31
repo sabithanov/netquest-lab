@@ -3,7 +3,7 @@ import { isTe, tePath } from './mpls.js';
 import { get, has, kids, list } from './config.js';
 import { same4, net4, bcast4, mask4, str4, parse4, parseMac, eui64, net6 } from './ip.js';
 import { flood, vlanifUp, ownMap } from './l2.js';
-import { bindings } from './guard.js';
+import { bindings, aaaCheck, macName, nacOf } from './guard.js';
 import { send, connect, lookup, natGlobals, tunnelEnds, isPublic, autoTun } from './l3.js';
 
 // ------------------------------------------------------------------ DHCP
@@ -109,7 +109,7 @@ export function dhcpClients(net) {
 
 // ------------------------------------------------------------------ PPP on serial links, PPPoE
 const userOk = (d, u, p, svc) => { const x = get(d.cfg.s['aaa 1'], 'local-user ' + u); return !!x && x.pass === p && (!x.svc || x.svc.includes(svc)) && !x.block; };
-function auth(server, node, cd, cn) {                                            // the side with "ppp authentication-mode" checks the other
+export function auth(server, node, cd, cn) {                                            // the side with "ppp authentication-mode" checks the other
   const m = get(node, 'ppp authentication-mode'); if (!m) return null;
   const pap = get(cn, 'ppp pap local-user'), cu = get(cn, 'ppp chap user'), cp = get(cn, 'ppp chap password');
   const ok = m.v.some(v => (v === 'pap' ? pap && userOk(server, pap.u, pap.p, 'ppp') : cu && cp && userOk(server, cu.u, cp.p, 'ppp')));
@@ -130,7 +130,7 @@ export function pppLinks(net) {
     if (!bad && encap(x) === 'ppp') for (const [a, b] of [[x, y], [y, x]]) if (b.ip.length) a.peerIp = b.ip[0].a;
   }
 }
-function giveAddr(b, mac) {
+export function giveAddr(b, mac) {
   const r = get(b.node, 'remote address'); if (!r) return null; if (r.ip !== undefined) return r.ip;
   const p = b.dev.cfg.s['pool ' + r.pool]; if (!p) return null; const s = poolState(b.dev, p); if (!s.n) return null;
   const k = 'ppp' + (mac || b.name), old = b.dev.rt.leases.find(x => x.pool === p.id && x.mac === k); if (old) return old.ip;
@@ -217,17 +217,21 @@ export function apEntry(ac, ap) {
   const w = wlanOf(ac); if (!w) return null; const no = get(w, 'ap auth-mode')?.v === 'no-auth';
   return kids(w, 'apid').find(n => parseMac(n.mac || '') === ap.mac || (n.sn && n.sn === ap.sn)) || (no ? 'noauth' : null);
 }
-const poolVlan = (ac, p) => (p ? get(ac.cfg.s['vlanpool ' + p], 'vlan')?.l?.[0] : undefined);
+const poolVlan = (ac, p) => (p ? get(ac.cfg.s['vlanpool ' + p], 'vlan')?.l?.[0] : undefined), WEP = c => { const i = get(c, 'wep default-key')?.x ?? 0; return get(c, 'wep key ' + i)?.k ?? null; };
+// the traffic profile of a VAP: isolation of its users and their speed
+const traf = (w, p) => { const n = w.s['wprof traffic-profile ' + get(p, 'traffic-profile')?.x], q = (a, b) => { const t = Object.values(n?.e || {}).map(e => [e.t].flat()[0]).map(x => new RegExp(`^rate-limit ${a} ${b} (\\d+)`).exec(x)).find(Boolean); return t ? +t[1] : undefined; }; return n ? { iso: Object.keys(n.e).some(k => k.startsWith('user-isolate')), up: q('client', 'up') ?? q('vap', 'up'), down: q('client', 'down') ?? q('vap', 'down') } : {}; };
+const rng = (ra, ns) => { const e = ns.map(n => n && get(n.s?.['radio ' + ra], 'eirp')?.v).find(x => x !== undefined); return e === undefined ? 1 : Math.min(1.3, Math.max(.35, 10 ** ((e - 28) / 35))); };
 export function vapsOf(ac, entry) {                                             // [{ ssid, vlan, mode, sec, key, radio, wid, hide }]
   const w = wlanOf(ac), g = prof(w, 'apgroup', (entry !== 'noauth' && get(entry, 'ap-group')?.v) || 'default'), out = [];
   const src = [...list(g, 'vap-profile '), ...(entry !== 'noauth' ? list(entry, 'vap-profile ') : [])];
   for (const v of src) {
     const p = prof(w, 'vapprof', v.name); if (!p) continue;
     const s = prof(w, 'ssidprof', get(p, 'ssid-profile')?.v ?? 'default'), c = prof(w, 'secprof', get(p, 'security-profile')?.v ?? 'default'), k = get(c, 'security');
-    for (const ra of v.radio === 'all' ? [0, 1] : [v.radio]) out.push({ ssid: get(s, 'ssid')?.v ?? 'HUAWEI-WLAN', vlan: get(p, 'service-vlan')?.v ?? poolVlan(ac, get(p, 'service-vlan')?.p) ?? 1, mode: get(p, 'forward-mode')?.v === 'tunnel' ? 'tunnel' : 'direct', sec: k?.sec || 'open', key: k?.key ?? null, radio: ra, wid: v.wid, hide: has(s, 'ssid-hide enable'), prof: v.name, iso: false });
+    for (const ra of v.radio === 'all' ? [0, 1] : [v.radio]) out.push({ ssid: get(s, 'ssid')?.v ?? 'HUAWEI-WLAN', vlan: get(p, 'service-vlan')?.v ?? poolVlan(ac, get(p, 'service-vlan')?.p) ?? 1, mode: get(p, 'forward-mode')?.v === 'tunnel' ? 'tunnel' : 'direct', pool: get(p, 'service-vlan')?.p, sec: k?.sec || 'open', key: k?.sec === 'wep' ? WEP(c) : k?.key ?? null, max: get(s, 'max-sta-number')?.v, tr: traf(w, p), rf: rng(ra, [entry !== 'noauth' ? entry : null, g]), radio: ra, wid: v.wid, hide: has(s, 'ssid-hide enable'), prof: v.name });
   }
   return out;
 }
+const nacVap = (ac, p) => (p && get(p, 'authentication-profile') ? nacOf(ac, { e: { 'authentication-profile': { a: { v: get(p, 'authentication-profile').x } } }, s: {} }) : null);
 export const RANGE = 260;                                                        // how far an access point reaches on the canvas
 export function wlan(net) {
   const aps = net.devices.filter(d => d.kind === 'ap'), acs = net.devices.filter(d => d.kind === 'ac' && net.running(d) && d.cfg);
@@ -242,33 +246,35 @@ export function wlan(net) {
     if (l.ac !== undefined) for (const a of acs) if (ifs(a).includes(l.ac)) { const t = send(net, ap, { dst: l.ac, proto: 'udp', sp: 5246, dp: 5246 }); if (t.ok && t.dev === a) { const b = send(net, a, { src: l.ac, dst: t.p.src, proto: 'udp', sp: 5246, dp: 5246, est: true }); if (b.ok && b.dev === ap) ac = a; } }
     if (!ac) for (const h of flood(net, nic).recv) if (acs.includes(h.rif.dev) && h.rif.ip.some(x => ifs(h.rif.dev).includes(x.a))) { ac = h.rif.dev; break; }
     if (!ac) { ap.state = 'noac'; continue; }
-    const e = apEntry(ac, ap); if (!e) { ap.state = 'unauth'; ac.apst.set(ap.id, { ap, st: 'unauth' }); continue; }
-    ap.state = 'normal'; ap.ac = ac; ap.entry = e; ac.apst.set(ap.id, { ap, st: 'nor', ip: l.ip, e }); const off = [ac.cfg.s['wlan 1']?.s['apgroup ' + ((e !== 'noauth' && get(e, 'ap-group')?.v) || 'default')], e !== 'noauth' ? e : null].flatMap(n => (n ? kids(n, 'radio') : [])).filter(n => has(n, 'radio disable')).map(n => +n.id); ap.vaps = vapsOf(ac, e).filter(v => !off.includes(v.radio));
+    const wl0 = wlanOf(ac), bk = has(wl0, 'ap blacklist mac ' + ap.mac), wh = list(wl0, 'ap whitelist').some(x => x.m === ap.mac || x.sn === ap.sn), e = bk ? null : apEntry(ac, ap) || (wh ? 'noauth' : null); if (!e) { ap.state = 'unauth'; ac.apst.set(ap.id, { ap, st: 'unauth' }); continue; }
+    ap.state = 'normal'; ap.ac = ac; ap.entry = e; ac.apst.set(ap.id, { ap, st: 'nor', ip: l.ip, e }); const off = [ac.cfg.s['wlan 1']?.s['apgroup ' + ((e !== 'noauth' && get(e, 'ap-group')?.v) || 'default')], e !== 'noauth' ? e : null].flatMap(n => (n ? kids(n, 'radio') : [])).filter(n => has(n, 'radio disable') || get(n, 'work-mode')?.monitor).map(n => +n.id); ap.vaps = vapsOf(ac, e).filter(v => !off.includes(v.radio));
   }
   for (const d of net.devices) if (d.kind === 'host' && d.m.wireless) {
     const nic = d.ifs.get('WLAN0'); const before = nic.sta; nic.sta = null; nic.up = false; d.assoc = null; if (!net.running(d) || !d.host.ssid) { d.wifi = d.host.ssid ? 'off' : 'none'; continue; }
-    const near = aps.filter(a => a.vaps.length && dist(a, d) <= RANGE).sort((a, b) => dist(a, d) - dist(b, d)); let st = 'nossid';
+    const near = aps.filter(a => a.vaps.length && dist(a, d) <= RANGE * 1.3).sort((a, b) => dist(a, d) - dist(b, d)); let st = 'nossid';
     for (const a of near) {
       if (d.host.ap && d.host.ap !== a.id) continue;
-      const v = a.vaps.find(x => x.ssid === d.host.ssid && (d.host.radio === undefined || x.radio === d.host.radio)); if (!v) continue;
-      if (v.sec !== 'open' && v.key !== (d.host.key || '')) { st = 'key'; continue; }
+      const v = a.vaps.find(x => x.ssid === d.host.ssid && (d.host.radio === undefined || x.radio === d.host.radio) && dist(a, d) <= RANGE * (x.rf ?? 1)); if (!v) continue;
+      const nx = a.ac && nacVap(a.ac, a.ac.cfg.s['wlan 1']?.s['vapprof ' + v.prof]), D1 = d.host.dot1x; if (v.key === '\u0003dot1x' || nx?.dot1x) { const q = nx?.dot1x && D1?.on && D1.u ? aaaCheck(net, a.ac, D1.u, D1.p || '', '8021x', nx.dom) : null; if (!q?.ok) { st = 'dot1x'; continue; } } else if (v.sec !== 'open' && v.key !== (d.host.key || '')) { st = 'key'; continue; } if (nx?.mac && !nx.dot1x) { const u = macName(nic.mac, nx.mac.fmt), q = aaaCheck(net, a.ac, u, u, '8021x', nx.dom); if (!q.ok) { st = 'macauth'; continue; } } if (v.max && a.stas.filter(z => z.v.prof === v.prof && z.radio === v.radio).length >= v.max) { st = 'full'; continue; }
       const w = a.ac && a.ac.cfg.s['wlan 1'], vp = w?.s['vapprof ' + v.prof], bl = vp && w.s['blackl ' + get(vp, 'sta-blacklist-profile')?.v], wl2 = vp && w.s['whitel ' + get(vp, 'sta-whitelist-profile')?.v]; if ((bl && has(bl, 'sta-mac ' + nic.mac)) || (wl2 && !has(wl2, 'sta-mac ' + nic.mac))) { st = 'black'; continue; }
-      const s = { dev: d, nic, ap: a, vlan: v.vlan, mode: v.mode, ac: a.ac, ssid: v.ssid, radio: v.radio, v }; nic.sta = s; nic.up = true; d.assoc = s; a.stas.push(s); if (v.mode === 'tunnel' && a.ac) (a.ac.tunnelStas ??= []).push(s); st = 'ok'; break;
+      const pn = v.pool && a.ac?.cfg.s['vlanpool ' + v.pool], pl = pn && get(pn, 'vlan')?.l || [], pv = pl.length > 1 && get(pn, 'assignment') ? pl[(get(pn, 'assignment').even ? aps.reduce((q, z) => q + z.stas.length, 0) : parseInt(nic.mac.slice(-2), 16)) % pl.length] : v.vlan; const s = { dev: d, nic, ap: a, vlan: pv, mode: v.mode, ac: a.ac, ssid: v.ssid, radio: v.radio, v }; nic.sta = s; nic.up = true; d.assoc = s; a.stas.push(s); if (v.mode === 'tunnel' && a.ac) (a.ac.tunnelStas ??= []).push(s); st = 'ok'; break;
     }
     d.wifi = st; void before;
   }
 }
 const dist = (a, b) => Math.hypot((a.x || 0) - (b.x || 0), (a.y || 0) - (b.y || 0));
-export const inRange = (net, d) => net.devices.filter(a => a.kind === 'ap' && a.vaps?.length && dist(a, d) <= RANGE).flatMap(a => a.vaps.filter(v => !v.hide).map(v => ({ ...v, ap: a, dbm: -Math.round(30 + dist(a, d) / 6) })));
+export const inRange = (net, d) => net.devices.filter(a => a.kind === 'ap' && a.vaps?.length && dist(a, d) <= RANGE * 1.3).flatMap(a => a.vaps.filter(v => !v.hide && dist(a, d) <= RANGE * (v.rf ?? 1)).map(v => ({ ...v, ap: a, dbm: -Math.round(30 + dist(a, d) / 6) })));
 
 // ------------------------------------------------------------------ IPv6 router advertisements for hosts
+// who answers DHCPv6 on an interface: a pool of this device, or a server behind the relay
+function srv6(net, o) { if (!o.node || !o.up || !o.dev.cfg) return null; const pn = get(o.node, 'dhcpv6 server')?.n; if (pn) return has(o.dev.cfg, 'dhcp enable') && o.dev.cfg.s['pool6 ' + pn] ? { dev: o.dev, pn, pool: o.dev.cfg.s['pool6 ' + pn] } : null; for (const e of list(o.node, 'dhcpv6 relay destination ')) { if (!o.dev.fib) continue; const t = send(net, o.dev, { dst: e.ip, proto: 'udp', sp: 546, dp: 547 }); if (!t.ok || !t.dev.cfg || !has(t.dev.cfg, 'dhcp enable')) continue; const me = o.ip6.find(x => !x.ll), pool = me && kids(t.dev.cfg, 'pool6').find(n => { const p = get(n, 'address prefix')?.p; return p && net6(me.a, p.l) === net6(p.a, p.l); }); if (pool) return { dev: t.dev, pn: pool.id, pool }; } return null; }
 export function ra(net) {
   for (const d of net.devices) if (d.ifs && (d.kind === 'host' || d.cfg)) for (const r of d.ifs.values()) {
     if (!(d.kind === 'host' ? d.host.auto6 : has(r.node, 'ipv6 address auto global')) || !r.up) continue;
     d.rt.ra = null;
     for (const h of flood(net, r).recv) { const o = h.rif; if (!o.node || !o.up || !has(o.node, 'undo ipv6 nd ra halt')) continue; const g = o.ip6.find(x => !x.ll); if (g) { d.rt.ra = { a: net6(g.a, 64), gw: o.ip6.find(x => x.ll).a }; break; } }
     // DHCPv6: an address from the pool of a server on the same segment
-    if (d.kind === 'host') { let L = null; for (const h of flood(net, r).recv) { const o = h.rif, pn = o.node && o.up && get(o.node, 'dhcpv6 server')?.n, pool = pn && has(o.dev.cfg, 'dhcp enable') && o.dev.cfg.s['pool6 ' + pn], p = get(pool, 'address prefix')?.p; if (!p || !o.ip6.some(x => !x.ll && net6(x.a, p.l) === net6(p.a, p.l))) continue; const l6 = o.dev.rt.l6 ??= []; let e = l6.find(x => x.mac === r.mac && x.pool === pn); if (!e) { const ex = list(pool, 'excluded-address '), bad = a => o.dev.own.has(a) || l6.some(x => x.a === a) || ex.some(x => a >= x.a && a <= x.b); let a = net6(p.a, p.l) + 1n; while (bad(a)) a++; l6.push(e = { mac: r.mac, pool: pn, a }); } L = { a: e.a, l: p.l, dns: list(pool, 'dns-server ')[0]?.ip }; break; } d.rt.d6 = L; r.ip6 = r.ip6.filter(x => !x.d6); if (L) { r.ip6.push({ a: L.a, l: L.l, d6: true }); } }
+    if (d.kind === 'host') { let L = null; for (const h of flood(net, r).recv) { const o = h.rif, S6 = srv6(net, o), pn = S6?.pn, pool = S6?.pool, p = get(pool, 'address prefix')?.p; if (!p || !o.ip6.some(x => !x.ll && net6(x.a, p.l) === net6(p.a, p.l))) continue; const l6 = S6.dev.rt.l6 ??= []; let e = l6.find(x => x.mac === r.mac && x.pool === pn); if (!e) { const ex = list(pool, 'excluded-address '), bad = a => o.dev.own.has(a) || S6.dev.own.has(a) || l6.some(x => x.a === a) || ex.some(x => a >= x.a && a <= x.b); let a = net6(p.a, p.l) + 1n; while (bad(a)) a++; l6.push(e = { mac: r.mac, pool: pn, a }); } L = { a: e.a, l: p.l, dns: list(pool, 'dns-server ')[0]?.ip }; break; } d.rt.d6 = L; r.ip6 = r.ip6.filter(x => !x.d6); if (L) { r.ip6.push({ a: L.a, l: L.l, d6: true }); } }
     r.ip6 = r.ip6.filter(x => !x.ra); if (d.rt.ra && !(d.kind === 'host' && d.rt.d6)) r.ip6.push({ a: eui64(d.rt.ra.a, r.mac), l: 64, ra: true });
   }
 }
@@ -295,6 +301,7 @@ export function http(net, d, url) {
   const m = /^(?:https?:\/\/)?([^/:]+)(?::(\d+))?(\/.*)?$/i.exec(url.trim()); if (!m) return { why: 'url' };
   const n = resolve(net, d, m[1]); if (n.why) return { why: n.why, host: m[1] };
   const port = +(m[2] || 80), t = connect(net, d, n.ip, port); if (!t.ok) return { why: 'path', at: t, ip: n.ip };
+  for (const h of t.out?.hops || []) { const fd = h.dev; if (!fd.m.fw) continue; const ss = [...fd.rt.fws.values()].find(x => x.dp === port && x.proto === 'tcp' && x.rule), r = ss && fd.cfg.s['secpolicy 1']?.s['secrule ' + ss.rule], pn = r && get(r, 'profile url-filter')?.x, U = pn && kids(fd.cfg, 'urlprof').find(x => x.id === pn); if (U) { const full = (m[1] + (m[3] || '/')).toLowerCase(), hit = k => list(U, `add ${k} `).some(x => { const q = x.v.toLowerCase(); return q.startsWith('*') ? full.includes(q.replace(/\*/g, '')) : full.startsWith(q.replace(/\*$/, '')) || m[1].toLowerCase() === q; }); if (!hit('whitelist') && (hit('blacklist') || get(U, 'default action')?.block)) { net.log(fd, 'URL', 4, 'FILTER', `The URL filtering policy was matched. (Url=${full}, ProfileName=${pn}, Action=Block)`); return { ok: true, status: '403', server: fd.name, ip: n.ip, dev: fd, via: t, blocked: true, body: `<html><body><h1>Blocked</h1><p>${fd.name}: the page is forbidden by the URL filter "${pn}".</p></body></html>` }; } } }
   const s = t.dev; let body = null, server = 'ENSP HttpServer';
   if (s.kind === 'cloud' && s.host.internet && isPublic(n.ip)) { body = `<html><body><h1>${m[1]}</h1><p>The internet of the lab answers for every public address.</p></body></html>`; server = 'NetQuest-Internet'; }
   else if (s.host?.svc?.http?.on && (s.host.svc.http.port || 80) === port) body = s.host.svc.http.page;

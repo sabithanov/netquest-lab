@@ -37,7 +37,8 @@ export function voiceVlan(r, src) { const e = get(r.node, 'voice-vlan enable'); 
 
 // ------------------------------------------------------------------ Monitor Link: downlinks follow the uplinks. Result: something changed
 export function monitorLink(net) {
-  let ch = false; for (const d of net.devices) if (d.cfg && net.running(d)) for (const g of kids(d.cfg, 'mlg')) {
+  let ch = false; for (const d of net.devices) if (d.cfg && d.m.fw && net.running(d)) { const G = {}; for (const n of kids(d.cfg, 'if')) { const g = get(n, 'link-group')?.x; if (g) (G[g] ??= []).push(n.id); } for (const l of Object.values(G)) if (l.some(i => !up(d, i) && !d.mon?.has(i))) for (const i of l) if (up(d, i) && !(d.mon ??= new Set()).has(i)) { d.mon.add(i); ch = true; } }
+  for (const d of net.devices) if (d.cfg && net.running(d)) for (const g of kids(d.cfg, 'mlg')) {
     const P = list(g, 'port '), U = P.filter(p => p.uplink), S = list(g, 'smart-link group ').map(x => d.cfg.s['slg ' + x.x]).filter(Boolean); if (!U.length && !S.length) continue;
     const ok = U.some(p => up(d, p.x)) || S.some(s => list(s, 'port ').some(p => up(d, p.x))); if (ok) continue; for (const p of P) if (!p.uplink && !(d.mon ??= new Set()).has(p.x)) { d.mon.add(p.x); ch = true; }
   } return ch;

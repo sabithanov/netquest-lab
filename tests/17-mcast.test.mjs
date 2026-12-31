@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Lab } from './helper.mjs';
+import { IP, joinGroup, stream, received } from '../js/engine/index.js';
+
+const sys = 'system-view\n', G = n => 'GigabitEthernet0/0/' + n, ip = IP.parse4, g = ip('239.1.1.1');
+// MCS - R1 - R2 - R3 - SW - PC1, PC2; OSPF everywhere, PIM-SM, the rendezvous point is 2.2.2.2 on R2
+const lab = (rp = '2.2.2.2') => {
+  const L = new Lab(); for (const n of [1, 2, 3]) L.add('AR2220', 'R' + n); L.add('S5700', 'SW'); L.add('MCS', 'M', { host: { ip: ip('10.0.1.10'), l: 24, gw: ip('10.0.1.1') } }); for (const i of [1, 2]) L.add('PC', 'PC' + i, { host: { ip: ip('10.0.3.1' + i), l: 24, gw: ip('10.0.3.3') } }); L.link('M', 'Ethernet0/0/0', 'R1', G(0)); L.link('R1', G(1), 'R2', G(0)); L.link('R2', G(1), 'R3', G(0)); L.link('R3', G(1), 'SW', G(24)); for (const i of [1, 2]) L.link('SW', G(i), 'PC' + i, 'Ethernet0/0/1');
+  const A = { 1: ['10.0.1.1', '10.0.12.1'], 2: ['10.0.12.2', '10.0.23.2'], 3: ['10.0.23.3', '10.0.3.3'] }; for (const i of [1, 2, 3]) L.ok('R' + i, `${sys}multicast routing-enable\nint loopback 0\nip add ${i}.${i}.${i}.${i} 32\npim sm\nquit\nint g0/0/0\nip add ${A[i][0]} 24\npim sm\nint g0/0/1\nip add ${A[i][1]} 24\npim sm${i === 3 ? '\nigmp enable' : ''}\nquit\nospf 1\narea 0\nnetwork 0.0.0.0 255.255.255.255\nquit\nquit\npim\nstatic-rp ${rp}\nquit`); stream(L.net, L.net.byName('M'), g, true); joinGroup(L.net, L.net.byName('PC1'), g, true); return L; };
+const got = (L, n = 'PC1', x = g) => { const r = received(L.net, L.net.byName(n)).find(q => q.g === x); return r.ok || r.why; };
+
+test('IGMP policy and limit, snooping policy, boundary, PIM neighbour, join, register and source policies, SPT threshold', () => {
+  const L = lab(); assert.equal(got(L), true); L.ok('R3', 'acl 2000\nrule deny source 239.1.1.1 0\nrule permit\nquit\nint g0/0/1\nigmp group-policy 2000'); assert.equal(got(L), 'igmppolicy'); L.ok('R3', 'undo igmp group-policy\nigmp limit 1'); assert.equal(got(L), true); joinGroup(L.net, L.net.byName('PC2'), ip('239.2.2.2'), true); L.net.sync(); assert.doesNotMatch(L.run('R3', 'display igmp group'), /239\.2\.2\.2/); L.ok('R3', 'undo igmp limit\nquit');
+  L.ok('SW', `${sys}igmp-snooping enable\nacl 2000\nrule deny source 239.1.1.1 0\nquit\nvlan 1\nigmp-snooping enable\nigmp-snooping group-policy 2000`); assert.equal(got(L), 'igmppolicy'); L.ok('SW', 'undo igmp-snooping group-policy'); assert.equal(got(L), true); L.ok('R2', 'int g0/0/1\nmulticast boundary 239.1.0.0 16'); assert.equal(got(L), 'boundary'); L.ok('R2', 'undo multicast boundary all\nquit'); assert.equal(got(L), true);
+  L.ok('R2', 'acl 2001\nrule deny source 10.0.23.3 0\nrule permit\nquit\nint g0/0/1\npim neighbor-policy 2001\nquit'); L.net.sync(); assert.match(L.run('R2', 'display pim neighbor'), /Neighbors = 1/); L.ok('R2', 'int g0/0/1\nundo pim neighbor-policy\nquit\nacl 3000\nrule deny ip source 10.0.1.10 0 destination 239.1.1.1 0\nquit\npim\nregister-policy 3000\nquit'); assert.equal(got(L), 'regpolicy'); L.ok('R2', 'pim\nundo register-policy\nquit'); assert.equal(got(L), true); L.ok('R1', 'acl 2005\nrule deny source 10.0.1.10 0\nquit\npim\nsource-policy 2005\nquit'); assert.equal(got(L), 'srcpolicy'); L.ok('R1', 'pim\nundo source-policy\nquit'); assert.match(L.run('R3', 'display pim routing-table'), /\(10\.0\.1\.10, 239\.1\.1\.1\)/); L.ok('R3', 'pim\nspt-switch-threshold infinity\nquit'); assert.equal(got(L), true); assert.doesNotMatch(L.run('R3', 'display pim routing-table'), /\(10\.0\.1\.10, 239/);
+});
+test('anycast rendezvous points talk by MSDP', () => {
+  const L = lab('9.9.9.9'); for (const n of ['R1', 'R3']) L.ok(n, 'int loopback 1\nip add 9.9.9.9 32\npim sm\nquit'); assert.equal(got(L), 'msdp'); L.ok('R1', 'msdp\npeer 3.3.3.3 connect-interface loopback 0\nquit'); assert.equal(got(L), 'msdp'); L.ok('R3', 'msdp\npeer 1.1.1.1 connect-interface loopback 0\nquit'); assert.equal(got(L), true); assert.match(L.run('R3', 'display msdp brief'), /1\.1\.1\.1\s+Up/); assert.match(L.run('R3', 'display msdp sa-cache'), /10\.0\.1\.10, 239\.1\.1\.1/);
+});

@@ -3,7 +3,7 @@
 import { get, has, kids, list } from './config.js';
 import { SPEED } from './catalog.js';
 import { peer, rifOf, flood } from './l2.js';
-import { send, acl, mqcFind, newId } from './l3.js';
+import { send, acl, mqcFind, newId, zoneOf, polMatch } from './l3.js';
 import { nums } from './guard.js';
 import { flowSeen } from './mgmt.js';
 
@@ -20,6 +20,7 @@ function policers(net, port, dir, p, f, v) {                                    
     for (const [node, sc] of [[n, n.id], [d.cfg, 'global']]) for (const x of list(node, `traffic-limit ${dir} `)) if (hits(d, x, pk)) o.push({ id: `tl|${sc}|${dir}|${x.x}`, lim: Math.max(word(x.x, 'cir') || 0, word(x.x, 'pir') || 0), why: 'traffic-limit' });
     const t = get(n, 'traffic-policy ' + dir), m = t && mqcFind(d, t.name, { ...pk, iif: port.name }); car(m, t, `${n.id}|${dir}`);
   }
+  if (dir === 'outbound' && d.m.fw && d.cfg.s['bwpolicy 1'] && f.S) { const i = f.S.findIndex(s => s.a === port), rf = x => d.ifs.get(x.name), zi = i > 0 ? zoneOf(d, rf(f.S[i - 1].b)) : 'local'; for (const n of kids(d.cfg.s['bwpolicy 1'], 'bwrule')) if (polMatch(d, n, zi, zoneOf(d, rf(port)), p, i > 0 ? rf(f.S[i - 1].b) : null, rf(port))) { const b = get(d.cfg.s['bwpolicy 1'].s['bwprof ' + get(n, 'action')?.x], 'bandwidth maximum-bandwidth'); if (b) o.push({ id: `bw|${n.id}${b['per-ip'] ? '|' + p.src : ''}`, lim: b.v, why: 'traffic-policy ' + n.id }); break; } }
   const vt = v && get(d.cfg.s['vlan ' + v], 'traffic-policy ' + dir), gt = get(d.cfg, 'traffic-policy global ' + dir); for (const [t, sc] of [[vt, 'vlan ' + v], [gt, 'global']]) if (t) car(mqcFind(d, t.name, pk), t, `${sc}|${dir}`);
   function car(m, t, sc) { const c = m && get(m.be, 'car'); if (c) o.push({ id: `${sc}|${t.name}|${m.c}`, lim: Math.max(c.v, word(c.x, 'pir') || 0), why: 'car', mq: true }); } return o;
 }
@@ -50,7 +51,7 @@ export function load(net) {
     const f = { h, ...g, size: g.size || 1000, dscp: g.dscp || 0, proto: g.proto || 'udp', port: g.port || 5001, drops: [] }; Q.flows.push(f); const nic = h.ifs?.get(h.ports[0].name); if (!nic?.up) { f.why = 'down'; f.got = 0; continue; }
     if (bcast(f)) { again = broadcast(net, nic, f, Q) || again; continue; } const r = send(net, h, { dst: f.dst, proto: f.proto, sp: 40000 + (F.length % 100), dp: f.port, ttl: 128, dscp: f.dscp }); f.to = r.dev; f.r = r; if (!r.ok) { f.why = r.why; f.by = r.by; f.got = 0; f.at = r.dev; continue; } f.S = r.trail.filter(t => t.port?.link).map(t => ({ a: t.port, b: peer(t.port), v: t.v, q: t.q || r.p, r: 0 })); F.push(f);
   }
-  for (const f of F) f.S.forEach(s => { s.r = f.kbps; }); let last = null;
+  for (const f of F) { const u = f.h.assoc?.v?.tr?.up; f.in = u ? Math.min(u, f.kbps) : f.kbps; if (f.in < f.kbps) f.drops.push({ dev: f.h.assoc.ap, port: 'Wi-Fi', why: 'rate-limit client up', kbps: f.kbps - f.in }); f.S.forEach(s => { s.r = f.in; }); } let last = null;
   for (let k = 0; k < 12; k++) { const pol = new Map(), out = new Map(); for (const f of F) f.S.forEach((s, i) => { (out.get(s.a) || out.set(s.a, []).get(s.a)).push({ f, i, s }); });
     const lim = new Map();                                                          // the share that passes a limiter
     const cut = (l, key) => { for (const x of l) for (const p of x[key]) { const g = lim.get(p.gid) || lim.set(p.gid, { p, sum: 0 }).get(p.gid); g.sum += x.r; } }; void cut; let sig = '';
@@ -68,7 +69,7 @@ export function load(net) {
     for (const [port, l] of into) { for (const x of l) x.P = x.s.PI ??= policers(net, port, 'inbound', x.s.q, x.f, x.s.v).map(p => ({ ...p, gid: port.dev.id + '|' + p.id })); for (const g of new Map(l.flatMap(x => x.P.map(p => [p.gid, p]))).values()) { const mine = l.filter(x => x.P.some(p => p.gid === g.gid)), sum = mine.reduce((s, x) => s + x.r, 0), k1 = sum > g.lim ? g.lim / sum : 1; pol.set(g.gid, { d: port.dev, id: g.id, pass: Math.min(sum, g.lim), drop: sum - Math.min(sum, g.lim) }); for (const x of mine) { if (k1 < 1) x.s.whyI = g.why; x.r *= k1; } } for (const x of l) { x.s.e = x.r; if (x.f.S[x.i + 1]) x.f.S[x.i + 1].r = x.r; sig += Math.round(x.r) + ','; } }
     Q.pol = pol; if (sig === last) break; last = sig;
   }
-  for (const f of F) { f.got = f.S.length ? f.S.at(-1).e : f.kbps; for (const s of f.S) { if (s.r - s.o > .5) f.drops.push({ dev: s.a.dev, port: s.a.name, why: s.why || 'speed', kbps: s.r - s.o }); if (s.o - s.e > .5) f.drops.push({ dev: s.b.dev, port: s.b.name, why: s.whyI || 'car', kbps: s.o - s.e }); add(Q.out, s.a, s.o); add(Q.in, s.b, s.o); } }
+  for (const f of F) { f.got = f.S.length ? f.S.at(-1).e : f.in; { const dn = f.to?.assoc?.v?.tr?.down; if (dn && f.got > dn) { f.drops.push({ dev: f.to.assoc.ap, port: 'Wi-Fi', why: 'rate-limit client down', kbps: f.got - dn }); f.got = dn; } } for (const s of f.S) { if (s.r - s.o > .5) f.drops.push({ dev: s.a.dev, port: s.a.name, why: s.why || 'speed', kbps: s.r - s.o }); if (s.o - s.e > .5) f.drops.push({ dev: s.b.dev, port: s.b.name, why: s.whyI || 'car', kbps: s.o - s.e }); add(Q.out, s.a, s.o); add(Q.in, s.b, s.o); } }
   return again;
 }
 // a broadcast stream goes everywhere; suppression and storm control act where it comes in

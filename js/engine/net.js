@@ -6,6 +6,7 @@ import { directRoutes, staticRoutes, select, ospf, isis, rip, nqaUp, bfdUp, ipLi
 import { dampen, bgp, vpnPath } from './bgp.js';
 import { monitorLink, dynamicVlans, rings, loopGuard, nac } from './guard.js';
 import { load, hasLoad } from './qos.js';
+import { l2vpn, l2tp } from './l2vpn.js';
 import { queue, deliver, planned, ipConflicts } from './mgmt.js';
 import { mcast } from './mcast.js';
 import { hrp } from './ha.js';
@@ -120,10 +121,10 @@ export class Net {
     this.fcache.clear();
     for (const d of this.devices) { d.fib = null; d.act = []; d.vrf = new Map(); d.tunnelStas = []; }
     pppLinks(this); this.nqaUp = (d, id) => nqaUp(this, d, id); this.bfdUp = (d, id) => bfdUp(this, d, id); this.ipLinkUp = (d, id) => ipLinkUp(this, d, id);
-    let prev = '', wl = '', vx = '';
+    let prev = '', wl = '', vx = '', pws = '';
     for (let k = 0; k < 12; k++) {
-      const v2 = vxlan(this); if (v2 !== vx) { vx = v2; this.fcache.clear(); }
-      l3Up(this); pppoe(this); owners(this); const hs = hrp(this); vrrp(this);
+      const v2 = vxlan(this); if (v2 !== vx) { vx = v2; this.fcache.clear(); } const pw = l2vpn(this); if (pw !== pws) { pws = pw; this.fcache.clear(); }
+      l3Up(this); pppoe(this); l2tp(this); owners(this); const hs = hrp(this); vrrp(this);
       const ws = this.devices.map(d => (d.assoc ? d.assoc.ap.id + d.assoc.vlan + d.assoc.mode : d.state || '')).join();
       if (k) { wlan(this); const w2 = this.devices.map(d => (d.assoc ? d.assoc.ap.id + d.assoc.vlan + d.assoc.mode : d.state || '')).join(); if (w2 !== wl) { wl = w2; this.fcache.clear(); l3Up(this); owners(this); vrrp(this); } } void ws;
       ra(this);
@@ -132,7 +133,7 @@ export class Net {
       const live = this.devices.filter(d => d.ifs && this.running(d) && d.kind !== 'hub'), base = new Map();
       for (const d of live) { base.set(d, [...directRoutes(d), ...staticRoutes(this, d), ...(extra.get(d) || [])]); if (!d.fib || !d.bgpKeep) select(d, base.get(d).map(r => ({ ...r }))); }
       const more = new Map(); for (const b of bgp(this)) (more.get(b.d) || more.set(b.d, []).get(b.d)).push(...b.routes); for (const [d, l] of more) select(d, [...base.get(d), ...l].map(r => ({ ...r }))); this.lspc = new Map();
-      const sig = live.map(d => [d.act, ...[...d.vrf.values()].map(x => x.act)].flat().map(r => `${r.d}/${r.l}${r.proto}${r.cost}${r.nh?.map(n => (n.ip ?? '') + '' + n.rif?.name)}`).sort().join() + [...d.ifs.values()].map(r => (r.up ? 1 : 0)).join('') + (d.vrrp || []).map(v => v.st).join()).join('|') + wl + vx + hs;
+      const sig = live.map(d => [d.act, ...[...d.vrf.values()].map(x => x.act)].flat().map(r => `${r.d}/${r.l}${r.proto}${r.cost}${r.nh?.map(n => (n.ip ?? '') + '' + n.rif?.name)}`).sort().join() + [...d.ifs.values()].map(r => (r.up ? 1 : 0)).join('') + (d.vrrp || []).map(v => v.st).join()).join('|') + wl + vx + hs + pws;
       if (sig === prev && k > 1) break; prev = sig;
     }
   }

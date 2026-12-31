@@ -3,6 +3,7 @@ import { get, has, kids, list } from './config.js';
 import { SPEED } from './catalog.js';
 import { parse4, linkLocalOf, eui64, macAdd } from './ip.js';
 import { vlanBySource, voiceVlan, nacGate } from './guard.js';
+import { acIn, carry, vsiIn } from './l2vpn.js';
 
 // the addresses a device owns: in the public table, or in the table of a VPN instance
 export const ownMap = (d, v) => (v ? (d.vown ??= new Map()).get(v) || d.vown.set(v, new Map()).get(v) : d.own);
@@ -147,7 +148,9 @@ function superVlans(d) {
   d.mux = null;
   for (const n of kids(d.cfg, 'vlan')) if (has(n, 'mux-vlan')) d.mux = { p: +n.id, sep: new Set(get(n, 'subordinate separate')?.l || []), grp: new Set(get(n, 'subordinate group')?.l || []) };
 }
-export const linkType = r => get(r.node, 'port link-type')?.v || (r.dev.m.os === 'ce' ? 'access' : 'hybrid');
+// LNP: "auto" and "desirable" ports look at the other side, two "auto" ports stay access
+const lnp = (r, v) => { const p = r.kind === 'trunk' ? r.sel?.[0]?.port ?? r.mem?.[0]?.port : r.port, q = p && peer(p), n = q?.dev.cfg?.s['if ' + (get(q.dev.cfg.s['if ' + q.name], 'eth-trunk') ? 'Eth-Trunk' + get(q.dev.cfg.s['if ' + q.name], 'eth-trunk').id : q.name)], o = get(n, 'port link-type')?.v; return o === 'trunk' || o === 'desirable' || o === 'auto' && v === 'desirable' ? 'trunk' : 'access'; };
+export const linkType = r => { const v = get(r.node, 'port link-type')?.v; return v === 'auto' || v === 'desirable' ? (has(r.dev.cfg, 'lnp disable') ? 'access' : lnp(r, v)) : v || (r.dev.m.os === 'ce' ? 'access' : 'hybrid'); };
 export function pvidOf(r) {
   const t = linkType(r);
   if (t === 'access' || t === 'dot1q-tunnel') return get(r.node, 'port default vlan')?.v ?? 1;
@@ -330,6 +333,7 @@ export function flood(net, src) {
     const r = rifOf(port);
     if (!r) { no(d, 'member', port); return; }
     if (d.bd) for (const s of d.ifs.values()) if (s.kind === 'l2sub' && s.parent === r && s.up && s.enc && s.bd !== undefined && (s.enc.t === 'default' || (s.enc.t === 'untag' ? !tags.length : tags[0] === s.enc.v))) { bridgeBd(d, s.bd, s.enc.t === 'dot1q' ? tags.slice(1) : tags, s, port, step); return; }
+    const ac = d.acs && acIn(d, r, tags); if (ac) { const w = carry(ac, tags, step, port, acOut, seen); if (w) no(d, 'pw', port); return; }
     if (r.l2) { const g = ingress(r, tags, src.mac, src); if (g.why) no(d, g.why, port, g.v ?? tags[0]); else bridge(d, g.v, g.inner, r, port, step); return; }
     if (!tags.length) { recv.push({ rif: r, port, step }); return; }
     for (const s of d.ifs.values()) {
@@ -341,10 +345,13 @@ export function flood(net, src) {
     }
     no(d, 'nosub', port, tags[0]);
   }
+  // a frame that comes out of a circuit of a layer-2 VPN
+  function acOut(a, inner, step) { if (a.r.kind === 'vlanif') { bridge(a.d, a.r.vlan, inner, null, null, step); return; } const p = outPort(a.r); if (p) enter(peer(p), a.vid ? [a.vid, ...inner] : inner, { prev: step, dev: a.d, inP: null, outP: p, v: 0 }); }
   // a bridge domain: its layer-2 subinterfaces, its Vbdif, and the other ends of the VXLAN tunnels
-  function bridgeBd(d, id, inner, inSub, inPort, step, tun) {
+  function bridgeBd(d, id, inner, inSub, inPort, step, tun, fromV) {
     const B = d.bd?.get(id); if (!B) { no(d, 'novlan', inPort, id); return; } const key = 'bd' + d.id + '|' + id + '|' + inner; if (seen.has(key)) return; seen.add(key);
     const v = d.ifs.get('Vbdif' + id); if (v && v.up && v !== src && !inner.length) recv.push({ rif: v, port: inPort, step, v: id });
+    const bv = get(B.n, 'l2 binding vlan')?.x; if (bv && !fromV) bridge(d, bv, inner, null, null, { prev: step, dev: d, inP: inPort, outP: null, v: id, bd: true }, true);
     for (const s of B.subs) { if (s === inSub || !s.up || !s.enc) continue; const p = outPort(s); enter(peer(p), s.enc.t === 'dot1q' ? [s.enc.v, ...inner] : inner, { prev: step, dev: d, inP: inPort, outP: p, v: id, bd: true }); }
     if (!tun) for (const q of B.vteps) bridgeBd(q.d, q.bd, inner, null, null, { prev: step, dev: d, inP: inPort, outP: null, v: id, bd: true, tun: q }, true);
   }
@@ -354,13 +361,13 @@ export function flood(net, src) {
     for (const s of d.stas) if (s.mode !== 'tunnel' && s.nic !== src && (s.vlan === v || (s.vlan === 1 && !v))) recv.push({ rif: s.nic, port: s.nic.port, step: { prev: step, dev: d, inP: port, outP: null, v, air: true } });
     for (const p of d.ports) if (p !== port && p.up) enter(peer(p), tags, { prev: step, dev: d, inP: port, outP: p, v });
   }
-  function bridge(d, v, inner, inR, inPort, step) {
+  function bridge(d, v, inner, inR, inPort, step, fromBd) {
     if (!d.vl.has(v)) { no(d, 'novlan', inPort, v); return; }
     if (inR && !forwarding(d, inR, v)) { no(d, d.blk?.has(inR.name) ? 'ring' : 'stp', inPort, v); return; }
     const key = d.id + '|' + v + '|' + inner; if (seen.has(key)) return; seen.add(key);
     const vif = d.ifs.get('Vlanif' + (d.superOf.get(v) ?? v));
-    if (vif && vif !== src && !inner.length) recv.push({ rif: vif, port: inPort, step, v });
-    if (d.kind === 'ac') for (const s of d.tunnelStas || []) if (s.vlan === v && s.nic !== src) recv.push({ rif: s.nic, port: s.nic.port, step: { prev: step, dev: d, inP: inPort, outP: null, v, air: true, capwap: s.ap } });
+    if (vif && vif !== src && !inner.length && !d.acs?.some(a => a.r === vif)) recv.push({ rif: vif, port: inPort, step, v }); if (d.bd && !fromBd) for (const B of d.bd.values()) if (get(B.n, 'l2 binding vlan')?.x === v) bridgeBd(d, B.id, inner, null, inPort, step, false, true); const va = vif && d.acs?.find(a => a.r === vif); if (va && inR) { if (va.vsi) vsiIn(d, va.vsi, va, inner, step, inPort, acOut, seen, false); else carry(va, inner, step, inPort, acOut, seen); }
+    if (d.kind === 'ac') for (const s of d.tunnelStas || []) if (s.vlan === v && s.nic !== src && !(src.sta && s.v?.tr?.iso && s.v.prof === src.sta.v?.prof)) recv.push({ rif: s.nic, port: s.nic.port, step: { prev: step, dev: d, inP: inPort, outP: null, v, air: true, capwap: s.ap } });
     for (const r of d.bports) {
       if (r === inR || !r.up || isolated(inR, r)) continue;
       const m = muxOk(d, inR, v, r); if (m === false) continue;
@@ -379,7 +386,7 @@ export function flood(net, src) {
     if (s.mode === 'tunnel') bridge(s.ac, s.vlan, [], null, null, { prev: null, dev: s.ap, inP: src.port, outP: null, v: s.vlan, air: true });
     else {
       const tags = s.vlan > 1 ? [s.vlan] : [], st = p => ({ prev: null, dev: s.ap, inP: src.port, outP: p, v: s.vlan, air: true });
-      for (const o of s.ap.stas) if (o.nic !== src && o.vlan === s.vlan && o.mode !== 'tunnel') recv.push({ rif: o.nic, port: o.nic.port, step: st(null) });
+      for (const o of s.ap.stas) if (o.nic !== src && o.vlan === s.vlan && o.mode !== 'tunnel' && !(o.v?.tr?.iso && o.v.prof === s.v?.prof)) recv.push({ rif: o.nic, port: o.nic.port, step: st(null) });
       seen.add('a' + s.ap.id + '|' + tags);
       if (!tags.length) { const n = s.ap.ifs.get(s.ap.ports[0].name); if (n) recv.push({ rif: n, port: n.port, step: st(null) }); }
       for (const p of s.ap.ports) if (p.up) enter(peer(p), tags, st(p));
